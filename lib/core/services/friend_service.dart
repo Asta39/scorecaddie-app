@@ -374,15 +374,13 @@ class FriendService {
         db.UserProfilesCompanion(friendCode: drift.Value(friendCode)),
       );
 
-      await _supabase.from('User').upsert({
-        'id': _uid,
-        'name': name,
-        'email': email,
-        'avatarUrl': avatarUrl,
-        'handicapIndex': handicapIndex ?? 0.0,
+      // Update, not upsert: the row exists already, and an upsert also needs
+      // read access to every column it sends (email is private), so it failed
+      // silently and the code never reached the server.
+      await _supabase.from('User').update({
         'friendCode': friendCode,
         'updatedAt': DateTime.now().toIso8601String(),
-      });
+      }).eq('id', _uid);
       debugPrint('FriendService: Profile synced to cloud (friendCode: $friendCode)');
     } catch (e) {
       debugPrint('FriendService ERROR: Profile sync failed: $e');
