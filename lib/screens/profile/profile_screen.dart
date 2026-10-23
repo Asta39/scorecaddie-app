@@ -826,7 +826,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: 22),
               ObGroup(header: 'Account', children: [
                 _darkRow(LucideIcons.userPen, 'Edit coaching profile', 'Bio, rates, specialities', () => context.push('/profile/settings')),
-                _darkRow(LucideIcons.users, 'Contacts', 'Friends and players', () => context.push('/profile/friends')),
                 _darkRow(LucideIcons.briefcase, 'Bag', 'Clubs you teach with', () => context.push('/profile/bag')),
               ]),
               const SizedBox(height: 22),
