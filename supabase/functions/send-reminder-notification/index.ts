@@ -4,6 +4,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3'
+import { isServiceRole, unauthorized } from '../_shared/auth.ts'
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!
 const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -58,7 +59,10 @@ async function sendOneSignalNotification(
 }
 
 // ─── Main handler ───
-serve(async (_req) => {
+serve(async (req) => {
+  // Only the scheduler may run this; it must send the service-role key.
+  if (!isServiceRole(req)) return unauthorized('Not allowed')
+
   try {
     // Use the SQL function to get reminders that are due right now.
     // A reminder is due when: now >= (tee_time - notify_before_minutes).

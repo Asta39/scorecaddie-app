@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../database/database.dart' as db;
 import '../../providers/app_providers.dart';
 import 'api_service.dart';
@@ -95,13 +96,35 @@ class SyncService {
     );
   }
 
+  static const _kguPulledAtKey = 'kgu_course_data_pulled_at';
+
+  /// How often the official course data is re-downloaded.
+  static const kguPullInterval = Duration(hours: 6);
+
+  /// Whether the official course data is due a refresh: never pulled, pulled
+  /// [kguPullInterval] or more ago, or a timestamp from the future (clock
+  /// changed), which would otherwise block refreshes until that time.
+  static bool kguPullDue(DateTime? lastPulled, DateTime now) {
+    if (lastPulled == null || lastPulled.isAfter(now)) return true;
+    return now.difference(lastPulled) >= kguPullInterval;
+  }
+
   Future<void> syncAllPending() async {
     if (_uid == null) return;
 
     await pullProfile();
     await pullProviders();
-    // 1.5 NEW: Pull Official KGU Course Intel
-    await pullKguData();
+    // 1.5 Official course data (courses, tees, holes). It changes rarely, so
+    // pull it on first run and then at most every [kguPullInterval] instead
+    // of re-downloading every table on each 60-second sync tick.
+    final prefs = await SharedPreferences.getInstance();
+    final lastMs = prefs.getInt(_kguPulledAtKey);
+    final last = lastMs == null ? null : DateTime.fromMillisecondsSinceEpoch(lastMs);
+    if (kguPullDue(last, DateTime.now())) {
+      if (await pullKguData()) {
+        await prefs.setInt(_kguPulledAtKey, DateTime.now().millisecondsSinceEpoch);
+      }
+    }
     // Restore rounds from cloud for cross-device continuity
     await pullRounds();
 
@@ -707,10 +730,12 @@ class SyncService {
   }
 
   // ── Official KGU Intel Sync ──────────────────────────────
-  Future<void> pullKguData() async {
+  /// Downloads the official course data. True only when the pull finished,
+  /// so a failed or skipped pull is retried on the next sync.
+  Future<bool> pullKguData() async {
     if (_isSyncing) {
       debugPrint('SYNC: KGU pull already in progress, skipping.');
-      return;
+      return false;
     }
     _isSyncing = true;
     try {
@@ -913,8 +938,10 @@ class SyncService {
       }
 
       debugPrint('SYNC: KGU pull complete. Courses: $totalCourses, Tees: $totalTees, Holes: $totalHoles');
+      return true;
     } catch (e) {
       debugPrint('SYNC ERROR: Official KGU pull failed: $e');
+      return false;
     } finally {
       _isSyncing = false;
     }

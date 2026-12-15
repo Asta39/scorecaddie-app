@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { signedInUser, unauthorized } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -10,6 +11,9 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
+
+  // Spends Gemini quota: signed-in users only, never the bare anon key.
+  if (!(await signedInUser(req))) return unauthorized('Sign in required', corsHeaders)
 
   try {
     const { imageBase64, playerName, clubName } = await req.json()
@@ -68,7 +72,7 @@ Output must be raw JSON conforming to this schema.
 `
 
     // Call Gemini REST API directly
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent`
     
     // Check if the imageBase64 has a data URI prefix, if so, strip it
     let base64Data = imageBase64
@@ -97,8 +101,10 @@ Output must be raw JSON conforming to this schema.
 
     const res = await fetch(geminiUrl, {
       method: 'POST',
+      // Key in a header, not the URL, so it never lands in request logs.
       headers: {
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'x-goog-api-key': geminiApiKey,
       },
       body: JSON.stringify(payload)
     })

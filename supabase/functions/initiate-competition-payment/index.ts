@@ -1,10 +1,11 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3"
+import { signedInUser, unauthorized } from "../_shared/auth.ts"
 
 interface PaymentRequest {
   competition_id: string
-  player_id: string
-  membership_id: string
+  player_id?: string    // ignored: the entry is always for the signed-in caller
+  membership_id?: string // ignored: looked up from the caller's active membership
   playing_handicap: number
   mpesa_phone: string   // player's phone e.g. "0712345678"
   email: string         // player's email (Paystack requires this)
@@ -21,6 +22,12 @@ serve(async (req: Request) => {
       }
     });
   }
+
+  // This function writes with the service role, so RLS doesn't protect it.
+  // The entry is for whoever is signed in; a player_id in the body is ignored.
+  const caller = await signedInUser(req)
+  if (!caller) return unauthorized('Sign in required')
+  const playerId = caller.id
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -44,12 +51,26 @@ serve(async (req: Request) => {
       return new Response(JSON.stringify({ error: 'Competition not found' }), { status: 404 })
     }
 
+    // Same rule as the "player can enter open competitions" RLS policy:
+    // entries open, and the caller is an active member of the club.
+    const { data: membership } = await supabase
+      .from('player_club_memberships')
+      .select('id')
+      .eq('club_id', competition.club_id)
+      .eq('player_id', playerId)
+      .eq('status', 'active')
+      .maybeSingle()
+
+    if (competition.status !== 'open_for_entry' || !membership) {
+      return new Response(JSON.stringify({ error: 'Not eligible to enter' }), { status: 403 })
+    }
+
     // 2. Check player isn't already entered
     const { data: existingEntry } = await supabase
       .from('competition_entries')
       .select('id, payment_status')
       .eq('competition_id', payload.competition_id)
-      .eq('player_id', payload.player_id)
+      .eq('player_id', playerId)
       .single()
 
     if (existingEntry) {
@@ -65,8 +86,8 @@ serve(async (req: Request) => {
       .from('competition_entries')
       .insert({
         competition_id: payload.competition_id,
-        player_id: payload.player_id,
-        membership_id: payload.membership_id,
+        player_id: playerId,
+        membership_id: membership.id,
         playing_handicap: payload.playing_handicap,
         payment_status: 'pending',
         mpesa_phone_number: payload.mpesa_phone,
@@ -93,7 +114,7 @@ serve(async (req: Request) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        email: payload.email,
+        email: caller.email ?? payload.email,
         amount: competition.entry_fee_kes * 100,  // Paystack uses cents
         currency: 'KES',
         mobile_money: {
@@ -103,7 +124,7 @@ serve(async (req: Request) => {
         metadata: {
           // These come back in the webhook — your matching keys
           competition_id: payload.competition_id,
-          player_id: payload.player_id,
+          player_id: playerId,
           entry_id: entry.id,
           club_name: competition.clubs.name,
           competition_name: competition.name,

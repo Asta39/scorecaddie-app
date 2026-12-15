@@ -95,6 +95,9 @@ serve(async (req: Request) => {
       .single()
 
     // 7. Fire notifications via our own function
+    // send-club-notification lives in scorecaddie-portals. Its current version
+    // accepts only signed-in club admins, so this service-role call is
+    // rejected there until it also allows server calls.
     await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/send-club-notification`, {
       method: 'POST',
       headers: {
