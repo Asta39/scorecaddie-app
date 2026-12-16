@@ -12,4 +12,5 @@ export 'handicap_provider.dart';
 export 'location_provider.dart';
 export 'streak_provider.dart';
 export 'sync_provider.dart';
+export 'practice_providers.dart';
 export '../core/utils/unit_formatter.dart';

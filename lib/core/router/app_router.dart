@@ -26,9 +26,12 @@ import '../../screens/practice/session_summary_screen.dart';
 import '../../screens/practice/practice_analytics_screen.dart';
 import '../../screens/rounds/casual_booking_screen.dart';
 import '../../screens/profile/profile_screen.dart';
+import '../../screens/profile/handicap_screen.dart';
 import '../../screens/profile/settings_screen.dart';
 import '../../screens/profile/clubs_screen.dart';
 import '../../screens/profile/memberships_screen.dart';
+import '../../screens/profile/edit_profile_screen.dart';
+import '../../screens/profile/profile_photo_screen.dart';
 import '../../screens/rounds/tee_times_screen.dart';
 import '../../screens/social/friends_screen.dart';
 import '../../screens/restaurant/restaurant_screen.dart';
@@ -246,13 +249,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/range',
-        builder: (context, state) => const _PageSafe(child: PracticeRangeScreen()),
+        builder: (context, state) => const PracticeRangeScreen(),
       ),
       GoRoute(
         path: '/pros',
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
-          return _PageSafe(child: CaddieMarketplaceScreen(initialRole: extra?['role'] as String? ?? 'all'));
+          return CaddieMarketplaceScreen(initialRole: extra?['role'] as String? ?? 'all');
         },
       ),
       ShellRoute(
@@ -319,7 +322,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/competitions/:id',
         builder: (context, state) {
           final id = state.pathParameters['id']!;
-          return CompetitionDetailScreen(competitionId: id);
+          return CompetitionDetailScreen(competitionId: id, initialTab: state.uri.queryParameters['tab']);
         },
       ),
       GoRoute(
@@ -392,12 +395,24 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const MembershipsScreen(),
       ),
       GoRoute(
+        path: '/profile/handicap',
+        builder: (context, state) => const HandicapScreen(),
+      ),
+      GoRoute(
         path: '/profile/bag',
         builder: (context, state) => const ClubsScreen(),
       ),
       GoRoute(
         path: '/profile/settings',
         builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/profile/edit',
+        builder: (context, state) => const EditProfileScreen(),
+      ),
+      GoRoute(
+        path: '/profile/photo',
+        builder: (context, state) => const ProfilePhotoScreen(),
       ),
       GoRoute(
         path: '/tee-times',
@@ -416,7 +431,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/select-course',
-        builder: (context, state) => const CourseSelectScreen(),
+        builder: (context, state) => CourseSelectScreen(start: state.extra is Map ? (state.extra as Map)['start'] as String? : null),
       ),
       GoRoute(
         path: '/scorecard/intel/:id',
@@ -766,16 +781,3 @@ class _FriendAddHandleScreenState extends ConsumerState<FriendAddHandleScreen> {
   }
 }
 
-
-/// Screens built as tabs (where the shell supplies the top inset) opened as
-/// standalone pages: keep them below the status bar on the page background.
-class _PageSafe extends StatelessWidget {
-  const _PageSafe({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-        color: const Color(0xFFF2F2F7),
-        child: SafeArea(bottom: false, child: child),
-      );
-}

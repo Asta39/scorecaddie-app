@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/coaching_model.dart';
 import '../utils/poll_stream.dart';
 import '../models/coaching_summary.dart';
+import '../config/app_config.dart';
 
 class CoachingService {
   final SupabaseClient _supabase;
@@ -449,6 +450,8 @@ class CoachingService {
   }
 
   Future<void> enrollInSession(String sessionId) async {
+    // Demo sessions live on the phone; never send them to the server.
+    if (AppConfig.demoMode && sessionId.startsWith('demo-')) return;
     final user = _supabase.auth.currentUser;
     if (user == null) throw Exception('Not authenticated');
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' as drift;
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -426,9 +427,35 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
     }
   }
 
+  /// Take a photo or choose one. The camera alone left people stuck on this
+  /// step when it wasn't available (no camera, access refused) because the
+  /// step can't be passed without a photo.
   Future<void> _pickPhoto() async {
-    final image = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 80, preferredCameraDevice: CameraDevice.front);
-    if (image != null) _touch(() => _photo = File(image.path));
+    final source = await showCupertinoModalPopup<ImageSource>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        actions: [
+          CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx, ImageSource.camera), child: const Text('Take photo')),
+          CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx, ImageSource.gallery), child: const Text('Choose from photos')),
+        ],
+        cancelButton: CupertinoActionSheetAction(isDefaultAction: true, onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+      ),
+    );
+    if (source == null) return;
+    try {
+      final image = await ImagePicker().pickImage(source: source, imageQuality: 80, preferredCameraDevice: CameraDevice.front);
+      if (image != null) _touch(() => _photo = File(image.path));
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      TopNotification.showError(
+        context,
+        source == ImageSource.camera
+            ? (e.code == 'camera_access_denied'
+                ? 'Camera access is off. Allow it in Settings, or choose a photo instead.'
+                : 'The camera isn’t available. Choose a photo instead.')
+            : 'Couldn’t open your photos. Allow access in Settings and try again.',
+      );
+    }
   }
 
   Future<void> _pickCert() async {
@@ -838,7 +865,7 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
               onTap: _pickPhoto,
               child: Semantics(
                 button: true,
-                label: _photo == null ? 'Take a face photo' : 'Retake face photo',
+                label: _photo == null ? 'Add a face photo' : 'Change face photo',
                 child: Container(
                   width: 148,
                   height: 148,
@@ -854,7 +881,7 @@ class _OnboardingFlowScreenState extends ConsumerState<OnboardingFlowScreen> {
             ).rise(),
             const SizedBox(height: 12),
             Text(
-              _photo == null ? 'Tap to take a photo. Players book coaches they can recognise.' : 'Looking good. Tap to retake.',
+              _photo == null ? 'Tap to take or choose a photo. Players book coaches they can recognise.' : 'Looking good. Tap to change it.',
               textAlign: TextAlign.center,
               style: Ob.body(14, height: 1.5, color: Ob.creamA(.6)),
             ).rise(1),

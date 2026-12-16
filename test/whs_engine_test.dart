@@ -224,4 +224,37 @@ void main() {
       expect(WHSEngine.calculateHandicapIndex(List.generate(20, (_) => 70.0)), 54.0);
     });
   });
+
+  group('WHSEngine - Low Handicap Index (Rule 5.7)', () {
+    final start = DateTime(2026, 1, 1);
+    List<(DateTime, double)> scores(List<double> diffs) => [for (final (i, d) in diffs.indexed) (start.add(Duration(days: i * 7)), d)];
+
+    test('no low until 20 scores, so early indexes never cap later ones', () {
+      // A great start: 3 low differentials, then ordinary rounds.
+      final h = WHSEngine.indexHistory(scores([2, 3, 4, for (var i = 0; i < 16; i++) 15.0]));
+      expect(h.every((p) => p.low == null), isTrue);
+      // Uncapped, so the index rises to the average of the best 6 of 19.
+      expect(h.last.index, closeTo(WHSEngine.calculateHandicapIndex([2, 3, 4, for (var i = 0; i < 16; i++) 15.0])!, .001));
+    });
+
+    test('the low is set from the 20th score on and caps a later rise', () {
+      final h = WHSEngine.indexHistory(scores([for (var i = 0; i < 20; i++) 10.0, for (var i = 0; i < 20; i++) 30.0]));
+      expect(h[19].low, isNotNull);
+      final low = h[19].low!;
+      // However far scores rise, the index stays within the hard cap.
+      expect(h.last.index, lessThanOrEqualTo(low + 5.0 + .001));
+    });
+
+    test('a low older than a year stops capping', () {
+      // A low of 5.0, then scores of 15.0 held at the hard cap of 10.0.
+      final early = [for (var i = 0; i < 20; i++) (start.add(Duration(days: i)), 5.0)];
+      final mid = [for (var i = 0; i < 20; i++) (start.add(Duration(days: 30 + i)), 15.0)];
+      final h1 = WHSEngine.indexHistory([...early, ...mid]);
+      expect(h1.last.index, closeTo(10.0, .001));
+      // More than a year on, that low no longer counts and the index is 15.0.
+      final late = [for (var i = 0; i < 20; i++) (start.add(Duration(days: 420 + i)), 15.0)];
+      final h2 = WHSEngine.indexHistory([...early, ...mid, ...late]);
+      expect(h2.last.index, closeTo(15.0, .001));
+    });
+  });
 }

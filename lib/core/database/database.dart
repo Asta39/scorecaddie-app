@@ -391,6 +391,28 @@ class TeeTimeReminders extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
+/// The player's own notes for the course and the range: "Karen, hole 7:
+/// wind comes off the left, take the 6." Kept on the phone first and synced
+/// to `yardage_notes`. A deleted note stays as a tombstone ([deleted]) until
+/// the server has dropped it too.
+class YardageNotes extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get userId => text()();
+  TextColumn get supabaseId => text()();
+  TextColumn get title => text()();
+  TextColumn get body => text()();
+  /// The course it is about, by name; null for a swing or range note.
+  TextColumn get courseName => text().nullable()();
+  IntColumn get hole => integer().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+  BoolColumn get synced => boolean().withDefault(const Constant(false))();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [{supabaseId}];
+}
+
 // ─── Database Definition ───────────────────────────────────────────────────
 
 
@@ -398,14 +420,14 @@ class TeeTimeReminders extends Table {
   UserProfiles, Courses, CourseHoles, Tees, Rounds, HoleScores, Clubs, Friends, 
   GroupRounds, GroupRoundParticipants, PracticeSessions, 
   PracticeShots, Drills, DrillSteps, Providers, Interactions, Reviews,
-  Bookings, Messages, Inquiries, TeeTimeReminders
+  Bookings, Messages, Inquiries, TeeTimeReminders, YardageNotes
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 58;
+  int get schemaVersion => 59;
 
   @override
   MigrationStrategy get migration {
@@ -486,6 +508,11 @@ class AppDatabase extends _$AppDatabase {
         if (from < 58) {
           // v58: Accessories in the bag. Everything already there is a club.
           try { await m.addColumn(clubs, clubs.kind); } catch (_) {}
+        }
+
+        if (from < 59) {
+          // v59: Yardage book notes.
+          try { await m.createTable(yardageNotes); } catch (_) {}
         }
       },
     );

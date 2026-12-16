@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:uuid/uuid.dart';
-import '../onboarding/ob_forms.dart';
 import '../onboarding/ob_style.dart';
 import '../../providers/app_providers.dart';
 import '../../core/database/database.dart';
@@ -15,7 +14,7 @@ import '../../core/models/achievement_model.dart';
 import '../../widgets/achievement_dialog.dart';
 import '../../widgets/top_notification.dart';
 import '../../widgets/certification_signature_dialog.dart';
-import '../../widgets/gps_yardage_card.dart';
+import '../../widgets/folio/folio.dart';
 
 class ScoringScreen extends ConsumerStatefulWidget {
   final int courseId;
@@ -56,7 +55,8 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
   List<int?> _holePutts = [];
   List<String?> _holeFairways = [];
   List<int?> _holePenalties = [];
-  List<bool> _holeGIRs = [];
+  /// null until the golfer says; stats treat null as "not recorded", not a miss.
+  List<bool?> _holeGIRs = [];
 
   
   bool _isLoading = true;
@@ -109,7 +109,7 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
       _holePutts = List.filled(activeHoles.length, null);
       _holeFairways = List.filled(activeHoles.length, null);
       _holePenalties = List.filled(activeHoles.length, null);
-      _holeGIRs = List.filled(activeHoles.length, false);
+      _holeGIRs = List<bool?>.filled(activeHoles.length, null);
 
       _isLoading = false;
     });
@@ -174,6 +174,7 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
       int sRating = 113;
       double? specificCR;
       int? specificSlope;
+      String teeName = '';
 
       if (widget.teeId != null) {
         final tees = await db.getTeesForCourse(widget.courseId);
@@ -181,6 +182,7 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
         
         if (matches.isNotEmpty) {
           final selectedTee = matches.first;
+          teeName = selectedTee.name;
           cRating = selectedTee.courseRating;
           sRating = selectedTee.slopeRating;
           
@@ -192,7 +194,12 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
 
       // FIX: Calculate coursePar from the ACTUAL holes played, not the tee's 18-hole par.
       // This fixes the "-37 To Par" bug for 9-hole rounds.
-      final int actualCoursePar = _masterHoles.map((h) => h.par).reduce((a, b) => a + b);
+      // An early finish counts only the holes that have a score, so par and
+      // "to par" match what was played (not -30 for nine holes of a par 72).
+      final scored = [for (var i = 0; i < _holeScores.length; i++) if (_holeScores[i] > 0) i];
+      final int actualCoursePar = useForAnalytics
+          ? _masterHoles.map((h) => h.par).reduce((a, b) => a + b)
+          : scored.fold<int>(0, (a, i) => a + _masterHoles[i].par);
 
       // 3. Calculate Differential
       final handicapStatus = ref.read(handicapProvider).valueOrNull;
@@ -218,24 +225,25 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
         );
       }
 
-      final int playedHolesCount = useForAnalytics ? _holeScores.length : _currentHoleIndex + 1;
-      final totalScore = _holeScores.take(playedHolesCount).reduce((a, b) => a + b);
+      final int playedHolesCount = useForAnalytics ? _holeScores.length : scored.length;
+      final totalScore = _holeScores.fold<int>(0, (a, b) => a + b);
       final supabaseId = const Uuid().v4();
 
 
       // FIX: Calculate front9/back9 scores for ALL round types (not just 9-hole)
-      int? front9 = widget.holesPlayed == 9 ? totalScore : null;
-      int? back9 = widget.holesPlayed == -9 ? totalScore : null;
+      final allScored = !_holeScores.contains(0);
+      int? front9 = widget.holesPlayed == 9 && allScored ? totalScore : null;
+      int? back9 = widget.holesPlayed == -9 && allScored ? totalScore : null;
       if (widget.holesPlayed.abs() == 18) {
-        front9 = 0;
-        back9 = 0;
-        for (int i = 0; i < _holeScores.length; i++) {
-          if (_masterHoles[i].holeNumber <= 9) {
-            front9 = front9! + _holeScores[i];
-          } else {
-            back9 = back9! + _holeScores[i];
-          }
+        // A nine's total is only real when every hole of it has a score;
+        // otherwise three holes of 13 look like a sub-par front nine.
+        int? nine(bool front) {
+          final idx = [for (var i = 0; i < _holeScores.length; i++) if ((_masterHoles[i].holeNumber <= 9) == front) i];
+          if (idx.length != 9 || idx.any((i) => _holeScores[i] == 0)) return null;
+          return idx.fold<int>(0, (a, i) => a + _holeScores[i]);
         }
+        front9 = nine(true);
+        back9 = nine(false);
       }
 
       // Capture current HI as handicapBefore for WHS tracking
@@ -248,8 +256,9 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
           courseId: widget.courseId,
           useForAnalytics: drift.Value(useForAnalytics),
           teeId: drift.Value(widget.teeId),
+          tee: drift.Value(teeName),
           courseName: drift.Value(_course?.name ?? 'Unknown'),
-          holesPlayed: drift.Value(useForAnalytics ? widget.holesPlayed.abs() : _currentHoleIndex + 1),
+          holesPlayed: drift.Value(useForAnalytics ? widget.holesPlayed.abs() : playedHolesCount),
           totalScore: totalScore,
           totalNet: drift.Value(totalScore - widget.courseHandicap),
           adjustedGrossScore: drift.Value(adjustedGross),
@@ -268,12 +277,11 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
       final List<HoleScoresCompanion> holeCompanions = [];
       
       for (int i = 0; i < _holeScores.length; i++) {
-        final isPlayed = i < playedHolesCount;
         holeCompanions.add(HoleScoresCompanion.insert(
           roundId: roundId,
           holeNumber: _masterHoles[i].holeNumber,
           par: _masterHoles[i].par,
-          score: isPlayed ? _holeScores[i] : 0, // Zero out unplayed holes
+          score: _holeScores[i], // 0 = not played
           putts: drift.Value(_holePutts[i]),
           fairwayHit: drift.Value(_holeFairways[i]),
           penalties: drift.Value(_holePenalties[i]),
@@ -344,13 +352,19 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
 
   static String toParLabel(int toPar) => toPar == 0 ? 'E' : (toPar > 0 ? '+$toPar' : '$toPar');
 
+  // Score colours from the mock: under par green, bogey blue, worse orange.
+  static const _eagle = ObColor(Color(0xFFB7791F), Color(0xFFFFD60A));
+  static const _birdie = ObColor(Color(0xFF15803D), Color(0xFF30D158));
+  static const _bogey = ObColor(Color(0xFF007AFF), Color(0xFF0A84FF));
+  static const _worse = ObColor(Color(0xFFC2410C), Color(0xFFFF7A45));
+
   Color _scoreColor(int score, int par) {
-    if (score == 0) return Ob.creamA(.25);
-    if (score <= par - 2) return const Color(0xFFB7791F);
-    if (score == par - 1) return Ob.lime;
+    if (score == 0) return Fo.sec;
+    if (score <= par - 2) return _eagle;
+    if (score == par - 1) return _birdie;
     if (score == par) return Ob.cream;
-    if (score == par + 1) return const Color(0xFF2563EB);
-    return Ob.warn;
+    if (score == par + 1) return _bogey;
+    return _worse;
   }
 
   String _scoreName(int score, int par) {
@@ -363,170 +377,298 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
       0 => 'Par',
       1 => 'Bogey',
       2 => 'Double bogey',
+      3 => 'Triple bogey',
       _ => '+${score - par}',
     };
   }
 
+  /// Neighbouring holes slide; a jump from the scorecard lands straight on the
+  /// hole. Sliding past many pages let the current hole settle on one the
+  /// screen had passed, so + scored the wrong hole.
+  void _goTo(int i) {
+    if (i == _currentHoleIndex) return;
+    final far = (i - _currentHoleIndex).abs() > 1;
+    setState(() => _currentHoleIndex = i);
+    if (far) {
+      _pageController.jumpToPage(i);
+    } else {
+      _pageController.animateToPage(i, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) return const Scaffold(backgroundColor: Ob.bg, body: Center(child: CupertinoActivityIndicator(color: Ob.lime)));
+    if (_isLoading) return const Scaffold(backgroundColor: Ob.bg, body: Center(child: CupertinoActivityIndicator()));
     final (strokes, toPar, played) = _running();
+    final i = _currentHoleIndex;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: Ob.overlay,
       child: Scaffold(
         backgroundColor: Ob.bg,
-        body: DefaultTextStyle(
-          style: Ob.textBase,
-          child: SafeArea(
-            bottom: false,
-            child: Column(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: Row(children: [
-                  ObIconButton(icon: LucideIcons.x, label: 'Quit round', onPressed: _showQuitDialog),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(_course?.name ?? 'Course', maxLines: 1, overflow: TextOverflow.ellipsis, style: Ob.body(14, weight: FontWeight.w800)),
-                      Text(
-                        played == 0 ? 'You get ${widget.courseHandicap} strokes' : '$strokes through $played · ${toParLabel(toPar)}',
-                        style: Ob.body(12, weight: FontWeight.w700, color: Ob.lime),
-                      ),
-                    ]),
-                  ),
-                  GestureDetector(
-                    onTap: _showFinishEarlyDialog,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(999)),
-                      child: Text('Finish', style: Ob.body(13, weight: FontWeight.w800)),
-                    ),
-                  ),
-                ]),
-              ),
-              _buildHoleProgressDots(),
-              Expanded(
-                child: PageView.builder(
-                  controller: _pageController,
-                  onPageChanged: (idx) => setState(() => _currentHoleIndex = idx),
-                  itemCount: _holeScores.length,
-                  itemBuilder: (context, index) => _buildHoleView(index),
-                ),
-              ),
-              _buildBottomActionBar(),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHoleProgressDots() {
-    return SizedBox(
-      height: 60,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        itemCount: _holeScores.length,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        itemBuilder: (context, i) {
-          final active = i == _currentHoleIndex;
-          final score = _holeScores[i];
-          final par = _masterHoles[i].par;
-          return Semantics(
-            button: true,
-            label: 'Hole ${_masterHoles[i].holeNumber}${score > 0 ? ', $score' : ''}',
-            child: GestureDetector(
-              onTap: () => _pageController.animateToPage(i, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: 36,
-                decoration: BoxDecoration(
-                  color: active ? Ob.lime : (score > 0 ? Ob.roleFill : Ob.cardFill),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: score > 0 && !active ? _scoreColor(score, par).withValues(alpha: .6) : Colors.transparent, width: 1.5),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  score > 0 && !active ? '$score' : '${_masterHoles[i].holeNumber}',
-                  style: Ob.body(13, weight: FontWeight.w800, color: active ? Ob.ink : (score > 0 ? _scoreColor(score, par) : Ob.creamA(.55))),
-                ),
+        body: SafeArea(
+          bottom: false,
+          child: Column(children: [
+            _header(strokes, toPar, played),
+            Expanded(
+              child: PageView.builder(
+                controller: _pageController,
+                onPageChanged: (idx) => setState(() => _currentHoleIndex = idx),
+                itemCount: _holeScores.length,
+                itemBuilder: (context, index) => _holeView(index),
               ),
             ),
-          );
-        },
+            _controls(i),
+          ]),
+        ),
       ),
     );
   }
 
-  Widget _buildHoleView(int index) {
-    final hole = _masterHoles[index];
-    final score = _holeScores[index];
-    final cap = _calculateESCCap(index);
-    final si = _nineHoleSI != null && index < _nineHoleSI!.length ? _nineHoleSI![index] : hole.handicapIndex;
-    final color = _scoreColor(score, hole.par);
-
-    // On-course mode: big type for sunlight, controls within thumb reach.
-    return ListView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-      children: [
-        Column(children: [
-          Text('Hole', style: Ob.body(15, color: Ob.creamA(.6))),
-          Text('${hole.holeNumber}', style: Ob.display(64, height: 1.05)),
-          Text(
-            ['Par ${hole.par}', if ((hole.distance ?? 0) > 0) '${hole.distance} yd', 'SI ${si ?? '–'}', 'Max $cap'].join(' · '),
-            style: Ob.body(15, color: Ob.creamA(.6)),
+  Widget _circle(IconData icon, String label, VoidCallback onTap) => Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: FoPress(
+          onTap: onTap,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: Ob.cardFill, shape: BoxShape.circle),
+            child: Icon(icon, size: 20, color: Ob.cream),
           ),
-        ]),
-        const SizedBox(height: 14),
-        GPSYardageCard(
-          courseLatitude: _course?.latitude,
-          courseLongitude: _course?.longitude,
-          holeNumber: hole.holeNumber,
-          par: hole.par,
-          teeDistance: hole.distance,
         ),
-        const SizedBox(height: 22),
-        Padding(padding: const EdgeInsets.only(left: 16, bottom: 7), child: Text('YOUR SCORE', style: Ob.eyebrow())),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(16)),
-          child: Column(children: [
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              _StepperBtn(
-                icon: LucideIcons.minus,
-                label: 'One less',
-                onTap: () {
-                  if (_holeScores[index] == 0) return;
-                  _updateScore(-1, index);
-                },
-              ),
-              Text(score == 0 ? '–' : '$score', style: Ob.display(72, color: score == 0 ? Ob.creamA(.3) : Ob.cream, height: 1)),
-              _StepperBtn(
-                icon: LucideIcons.plus,
-                label: 'One more',
-                primary: true,
-                onTap: () {
-                  if (_holeScores[index] == 0) {
-                    setState(() => _holeScores[index] = hole.par);
-                    HapticFeedback.lightImpact();
-                  } else {
-                    _updateScore(1, index);
-                  }
-                },
-              ),
-            ]),
-            const SizedBox(height: 6),
-            Text(_scoreName(score, hole.par), style: Ob.body(15, weight: FontWeight.w600, color: score == 0 ? Ob.creamA(.5) : color)),
-          ]),
+      );
+
+  Widget _header(int strokes, int toPar, int played) {
+    final sub = played == 0 ? 'You get ${widget.courseHandicap} strokes' : '${toParLabel(toPar)} through $played';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(children: [
+        _circle(LucideIcons.x, 'Quit round', _showQuitDialog),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: '${_course?.name ?? 'Course'}, $sub. Open the scorecard',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _showScorecard,
+              child: Column(children: [
+                Text(_course?.name ?? 'Course', maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(15, weight: FontWeight.w600, height: 20 / 15)),
+                const SizedBox(height: 1),
+                Text(sub, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+              ]),
+            ),
+          ),
         ),
-        const SizedBox(height: 22),
-        _buildHoleStats(index),
-      ],
+        const SizedBox(width: 12),
+        Semantics(
+          button: true,
+          label: 'Finish round early',
+          excludeSemantics: true,
+          child: FoPress(
+            onTap: _showFinishEarlyDialog,
+            child: Container(
+              width: 80,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(22)),
+              child: Text('Finish', style: Fo.t(15, weight: FontWeight.w600)),
+            ),
+          ),
+        ),
+      ]),
     );
   }
+
+  Widget _holeView(int index) {
+    final hole = _masterHoles[index];
+    final score = _holeScores[index];
+    final si = _nineHoleSI != null && index < _nineHoleSI!.length ? _nineHoleSI![index] : hole.handicapIndex;
+    final meta = ['Par ${hole.par}', if ((hole.distance ?? 0) > 0) '${hole.distance} yd', if (si != null) 'Stroke index $si'].join(' · ');
+    final name = _scoreName(score, hole.par);
+
+    // Scrolls only when the text is too big to fit (largest text sizes, small phones).
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 28, 16, 16),
+      child: Column(children: [
+        Semantics(header: true, child: Text('Hole ${hole.holeNumber}', style: Fo.t(34, weight: FontWeight.w700, height: 41 / 34, spacing: -0.4))),
+        const SizedBox(height: 4),
+        Text(meta, textAlign: TextAlign.center, style: Fo.t(17, color: Fo.sec, height: 22 / 17)),
+        const SizedBox(height: 18),
+        Semantics(
+          liveRegion: true,
+          label: score == 0 ? 'No score yet' : 'Score $score, $name',
+          excludeSemantics: true,
+          child: Column(children: [
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 160),
+              transitionBuilder: (c, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .92, end: 1.0).animate(a), child: c)),
+              child: Text(
+                // Before the first tap, par shows faded: + makes it your score.
+                score == 0 ? '${hole.par}' : '$score',
+                key: ValueKey(score),
+                style: Fo.t(136, weight: FontWeight.w700, height: 1, spacing: -4, color: score == 0 ? Fo.sec.withValues(alpha: .35) : Ob.cream),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(name, style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17, color: _scoreColor(score, hole.par))),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        _moreStatsLink(index),
+      ]),
+    );
+  }
+
+  /// Fairway, green and penalties live in a sheet, so the hole stays calm.
+  Widget _moreStatsLink(int index) {
+    final par3 = _masterHoles[index].par == 3;
+    final parts = <String>[
+      if (!par3 && _holeFairways[index] != null) _holeFairways[index] == 'Hit' ? 'Fairway hit' : 'Missed ${_holeFairways[index]!.toLowerCase()}',
+      if (_holeGIRs[index] != null) _holeGIRs[index]! ? 'Green in regulation' : 'Missed the green',
+      if ((_holePenalties[index] ?? 0) > 0) '${_holePenalties[index]} penalt${_holePenalties[index] == 1 ? 'y' : 'ies'}',
+    ];
+    final label = parts.isEmpty ? (par3 ? 'Add green, penalties' : 'Add fairway, green, penalties') : parts.join(' · ');
+    return Semantics(
+      button: true,
+      label: parts.isEmpty ? label : 'Hole stats: $label. Edit',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _showHoleStats(index),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Text(label, textAlign: TextAlign.center, style: Fo.t(15, weight: FontWeight.w500, color: Fo.green))),
+            const SizedBox(width: 2),
+            Icon(LucideIcons.chevronRight, size: 16, color: Fo.green),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _controls(int i) {
+    final isLast = i == _holeScores.length - 1;
+    final hole = _masterHoles[i];
+    final mq = MediaQuery.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, mq.padding.bottom > 0 ? mq.padding.bottom : 16),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+          child: Row(children: [
+            Expanded(child: Text('Putts', style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17))),
+            for (var n = 0; n <= 4; n++) ...[
+              if (n > 0) const SizedBox(width: 8),
+              _puttChoice(i, n),
+            ],
+          ]),
+        ),
+        Row(children: [
+          Expanded(
+            child: _bigButton(
+              icon: LucideIcons.minus,
+              label: 'One stroke less',
+              background: Ob.cardFill,
+              foreground: Ob.cream,
+              onTap: () {
+                if (_holeScores[i] == 0) return;
+                _updateScore(-1, i);
+              },
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _bigButton(
+              icon: LucideIcons.plus,
+              label: 'One stroke more',
+              background: Ob.lime,
+              foreground: Ob.ink,
+              onTap: () {
+                if (_holeScores[i] == 0) {
+                  setState(() => _holeScores[i] = hole.par);
+                  HapticFeedback.lightImpact();
+                } else {
+                  _updateScore(1, i);
+                }
+              },
+            ),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        if (isLast)
+          FoPill(
+            label: _isSaving ? 'Saving…' : 'Finish round',
+            icon: _isSaving ? null : LucideIcons.check,
+            height: 56,
+            background: Ob.lime,
+            foreground: Ob.ink,
+            onTap: _isSaving ? null : _finishFullRound,
+          )
+        else
+          Semantics(
+            button: true,
+            label: 'Next hole, hole ${_masterHoles[i + 1].holeNumber}',
+            excludeSemantics: true,
+            child: FoPress(
+              onTap: () => _goTo(i + 1),
+              child: Container(
+                height: 56,
+                decoration: BoxDecoration(color: Fo.tint, borderRadius: BorderRadius.circular(28)),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Text('Next hole', style: Fo.t(17, weight: FontWeight.w600, color: Fo.green)),
+                  const SizedBox(width: 6),
+                  Icon(LucideIcons.chevronRight, size: 20, color: Fo.green),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  Widget _puttChoice(int i, int n) {
+    final on = _holePutts[i] == n;
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: on,
+      button: true,
+      label: '$n putt${n == 1 ? '' : 's'}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() => _holePutts[i] = on ? null : n);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: on ? Ob.cream : Ob.cardFill, shape: BoxShape.circle),
+          child: Text('$n', style: Fo.t(17, weight: FontWeight.w600, color: on ? Ob.bg : Ob.cream)),
+        ),
+      ),
+    );
+  }
+
+  Widget _bigButton({required IconData icon, required String label, required Color background, required Color foreground, required VoidCallback onTap}) => Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: FoPress(
+          onTap: onTap,
+          child: Container(
+            height: 72,
+            decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(36)),
+            child: Icon(icon, size: 30, color: foreground),
+          ),
+        ),
+      );
 
   void _updateScore(int delta, int index) {
     setState(() {
@@ -536,83 +678,154 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
     HapticFeedback.lightImpact();
   }
 
-  void _updateGIR(int index) {
-    setState(() => _holeGIRs[index] = !_holeGIRs[index]);
-    HapticFeedback.selectionClick();
-  }
+  Future<void> _showHoleStats(int index) {
+    final hole = _masterHoles[index];
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          void set(VoidCallback f) {
+            setState(f);
+            setSheet(() {});
+          }
 
-  Widget _buildHoleStats(int index) {
-    final isPar3 = _masterHoles[index].par == 3;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(16)),
-      child: Column(children: [
-        _StatRow(label: 'Putts', value: _holePutts[index]?.toString(), options: const ['1', '2', '3', '4'], onSelect: (v) => setState(() => _holePutts[index] = int.parse(v))),
-        if (!isPar3) ...[
-          const SizedBox(height: 12),
-          _StatRow(label: 'Fairway', value: _holeFairways[index], options: const ['Left', 'Hit', 'Right'], onSelect: (v) => setState(() => _holeFairways[index] = v)),
-        ],
-        const SizedBox(height: 12),
-        _StatRow(label: 'Penalties', value: _holePenalties[index]?.toString(), options: const ['0', '1', '2'], onSelect: (v) => setState(() => _holePenalties[index] = int.parse(v))),
-        const SizedBox(height: 12),
-        _GIRRow(isSelected: _holeGIRs[index], onTap: () => _updateGIR(index)),
-      ]),
+          Widget label(String t) => Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+                child: Semantics(header: true, child: Text(t, style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17))),
+              );
+          return FoSheet(
+            title: 'Hole ${hole.holeNumber}',
+            subtitle: 'Par ${hole.par} · for your stats',
+            footer: FoPill(label: 'Done', background: Ob.lime, foreground: Ob.ink, onTap: () => Navigator.pop(ctx)),
+            children: [
+              if (hole.par != 3) ...[
+                label('Fairway'),
+                FoSegmented<String?>(
+                  options: const [('Left', 'Left'), ('Hit', 'Hit'), ('Right', 'Right')],
+                  selected: _holeFairways[index],
+                  onChanged: (v) => set(() => _holeFairways[index] = v),
+                ),
+                const SizedBox(height: 20),
+              ],
+              label('Green in regulation'),
+              FoSegmented<bool?>(
+                options: const [(true, 'Yes'), (false, 'No')],
+                selected: _holeGIRs[index],
+                onChanged: (v) => set(() => _holeGIRs[index] = v),
+              ),
+              const SizedBox(height: 20),
+              label('Penalties'),
+              FoSegmented<int?>(
+                options: const [(0, 'None'), (1, '1'), (2, '2'), (3, '3')],
+                selected: _holePenalties[index],
+                onChanged: (v) => set(() => _holePenalties[index] = v),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
-  Widget _buildBottomActionBar() {
-    final isLast = _currentHoleIndex == _holeScores.length - 1;
-    final isFirst = _currentHoleIndex == 0;
-    void go(int i) => _pageController.animateToPage(i, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, 14 + MediaQuery.of(context).padding.bottom),
-      child: Row(children: [
-        if (!isFirst) ...[
-          ObButton(
-            tone: ObButtonTone.dark,
-            height: 56,
-            radius: 16,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            onPressed: () => go(_currentHoleIndex - 1),
-            child: Text('Hole ${_masterHoles[_currentHoleIndex - 1].holeNumber}', style: Ob.label(17)),
+  Future<void> _showScorecard() {
+    final (strokes, toPar, played) = _running();
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => FoSheet(
+        title: 'Scorecard',
+        subtitle: played == 0 ? 'No holes scored yet' : '$strokes strokes · ${toParLabel(toPar)} through $played',
+        children: [
+          FoList(
+            color: Fo.sheetCard,
+            [
+              for (var i = 0; i < _masterHoles.length; i++)
+                FoRow(
+                  'Par ${_masterHoles[i].par}',
+                  leading: SizedBox(
+                    width: 30,
+                    child: Text(
+                      '${_masterHoles[i].holeNumber}',
+                      textAlign: TextAlign.center,
+                      style: Fo.t(17, weight: FontWeight.w700, color: i == _currentHoleIndex ? Fo.green : Fo.sec),
+                    ),
+                  ),
+                  value: _holeScores[i] == 0 ? '–' : '${_holeScores[i]}',
+                  semanticLabel: 'Hole ${_masterHoles[i].holeNumber}, par ${_masterHoles[i].par}, ${_holeScores[i] == 0 ? 'no score yet' : 'scored ${_holeScores[i]}'}. Go to this hole',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _goTo(i);
+                  },
+                ),
+            ],
           ),
-          const SizedBox(width: 10),
+          const SizedBox(height: 8),
         ],
+      ),
+    );
+  }
+
+  static const _destructive = ObColor(Color(0xFFDC2626), Color(0xFFFF453A));
+
+  Widget _body(String text) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(text, style: Fo.t(17, height: 22 / 17)),
+      );
+
+  /// Two buttons side by side: the quiet choice, then the main one.
+  Widget _twoButtons(BuildContext ctx, {required String quiet, required VoidCallback onQuiet, required String main, required VoidCallback onMain, bool destructive = false}) =>
+      Row(children: [
+        Expanded(child: FoPill(label: quiet, background: Fo.tint, foreground: Fo.green, onTap: onQuiet)),
+        const SizedBox(width: 10),
         Expanded(
-          child: ObButton(
-            height: 56,
-            radius: 16,
-            onPressed: _isSaving ? null : () => isLast ? _finishRound(useForAnalytics: true) : go(_currentHoleIndex + 1),
-            child: Text(_isSaving ? 'Saving…' : (isLast ? 'Finish round' : 'Next hole'), style: Ob.label(17)),
+          child: FoPill(
+            label: main,
+            background: destructive ? Fo.fill : Ob.lime,
+            foreground: destructive ? _destructive : Ob.ink,
+            onTap: onMain,
           ),
         ),
-      ]),
-    );
-  }
+      ]);
+
+  Future<T?> _sheet<T>(Widget Function(BuildContext ctx) builder) => showModalBottomSheet<T>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: builder,
+      );
 
   Future<String?> _showNotesPrompt() async {
     final controller = TextEditingController();
     try {
-      return await showObSheet<String>(
-        context,
-        (ctx) => ObSheet(
+      return await _sheet<String>(
+        (ctx) => FoSheet(
           title: 'Any notes on the round?',
-          subtitle: 'Optional. You\'ll see them on the round later.',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            TextField(
-              controller: controller,
-              maxLines: 4,
-              cursorColor: Ob.lime,
-              style: Ob.body(15, weight: FontWeight.w600),
-              decoration: obInput(null, hint: 'Driving was strong, putting let me down…'),
+          subtitle: 'Optional. You’ll see them on the round later.',
+          footer: _twoButtons(ctx, quiet: 'Skip', onQuiet: () => Navigator.pop(ctx), main: 'Save notes', onMain: () => Navigator.pop(ctx, controller.text)),
+          children: [
+            Container(
+              decoration: BoxDecoration(color: Fo.sheetCard, borderRadius: BorderRadius.circular(12)),
+              child: TextField(
+                controller: controller,
+                maxLines: 4,
+                minLines: 3,
+                cursorColor: Ob.lime,
+                textCapitalization: TextCapitalization.sentences,
+                style: Fo.t(17, height: 22 / 17),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.all(16),
+                  hintText: 'Driving was strong, putting let me down…',
+                  hintStyle: Fo.t(17, color: Fo.sec, height: 22 / 17),
+                ),
+              ),
             ),
-            const SizedBox(height: 16),
-            Row(children: [
-              Expanded(child: ObButton(tone: ObButtonTone.dark, onPressed: () => Navigator.pop(ctx), child: Text('Skip', style: Ob.label(15, weight: FontWeight.w800)))),
-              const SizedBox(width: 10),
-              Expanded(child: ObButton(onPressed: () => Navigator.pop(ctx, controller.text), child: Text('Save notes', style: Ob.label(15, weight: FontWeight.w800)))),
-            ]),
-          ]),
+          ],
         ),
       );
     } finally {
@@ -620,127 +833,95 @@ class _ScoringScreenState extends ConsumerState<ScoringScreen> {
     }
   }
 
-  Future<bool> _confirm(String title, String body, String yes, {bool danger = false}) async {
-    final ok = await showObSheet<bool>(
-      context,
-      (ctx) => ObSheet(
-        title: title,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(body, style: Ob.body(14, height: 1.5, color: Ob.creamA(.75))),
-          const SizedBox(height: 18),
-          Row(children: [
-            Expanded(child: ObButton(tone: ObButtonTone.dark, onPressed: () => Navigator.pop(ctx, false), child: Text('Keep playing', style: Ob.label(15, weight: FontWeight.w800)))),
-            const SizedBox(width: 10),
-            Expanded(
-              child: ObButton(
-                tone: danger ? ObButtonTone.light : ObButtonTone.lime,
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(yes, style: Ob.label(15, weight: FontWeight.w800).copyWith(color: danger ? Ob.warn : null)),
-              ),
-            ),
-          ]),
-        ]),
+  /// Finish early: what gets saved, and that it won't count for the handicap.
+  Future<void> _showFinishEarlyDialog() async {
+    final (strokes, toPar, played) = _running();
+    final total = _holeScores.length;
+
+    if (played == 0) {
+      final leave = await _sheet<bool>(
+        (ctx) => FoSheet(
+          title: 'Finish early?',
+          footer: _twoButtons(ctx, quiet: 'Keep playing', onQuiet: () => Navigator.pop(ctx, false), main: 'Leave round', onMain: () => Navigator.pop(ctx, true), destructive: true),
+          children: [_body('You haven’t scored a hole yet, so there’s nothing to save.')],
+        ),
+      );
+      if (leave == true && mounted) Navigator.pop(context);
+      return;
+    }
+
+    // "Front nine" or "Back nine" when exactly those holes are scored.
+    final scoredNumbers = [for (var i = 0; i < total; i++) if (_holeScores[i] > 0) _masterHoles[i].holeNumber];
+    final front = scoredNumbers.length == 9 && scoredNumbers.every((n) => n <= 9);
+    final back = scoredNumbers.length == 9 && scoredNumbers.every((n) => n >= 10);
+    final what = front ? 'Front nine' : (back ? 'Back nine' : 'Strokes');
+
+    final ok = await _sheet<bool>(
+      (ctx) => FoSheet(
+        title: 'Finish early?',
+        footer: _twoButtons(ctx, quiet: 'Keep playing', onQuiet: () => Navigator.pop(ctx, false), main: 'Finish and save', onMain: () => Navigator.pop(ctx, true)),
+        children: [
+          _body('Your $played score${played == 1 ? ' is' : 's are'} saved, but a round with holes missing won’t count toward your handicap or stats.'),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: Fo.sheetCard, borderRadius: BorderRadius.circular(16)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: _figure('$played of $total', 'Holes scored')),
+              const SizedBox(width: 12),
+              Expanded(child: _figure('$strokes', '$what, ${toParLabel(toPar)}')),
+            ]),
+          ),
+        ],
       ),
     );
-    return ok == true;
+    if (ok == true) _finishRound(useForAnalytics: false);
   }
 
-  Future<void> _showFinishEarlyDialog() async {
-    final ok = await _confirm(
-      'Finish early?',
-      'Your scores are saved, but a round with holes missing won\'t count towards your handicap or your stats.',
-      'Finish & save',
+  Widget _figure(String value, String label) => Semantics(
+        label: '$label: $value',
+        excludeSemantics: true,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(value, style: Fo.t(22, weight: FontWeight.w600, height: 28 / 22)),
+          const SizedBox(height: 1),
+          Text(label, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+        ]),
+      );
+
+  /// Finish round on the last hole. A handicap round needs every hole, so
+  /// missing ones are named first instead of being saved as zeros.
+  Future<void> _finishFullRound() async {
+    final missing = [for (var i = 0; i < _holeScores.length; i++) if (_holeScores[i] == 0) i];
+    if (missing.isEmpty) return _finishRound(useForAnalytics: true);
+
+    final numbers = missing.map((i) => _masterHoles[i].holeNumber).toList();
+    final list = numbers.length <= 4
+        ? (numbers.length == 1 ? '${numbers.first}' : '${numbers.take(numbers.length - 1).join(', ')} and ${numbers.last}')
+        : '${numbers.take(3).join(', ')} and ${numbers.length - 3} more';
+    final choice = await _sheet<String>(
+      (ctx) => FoSheet(
+        title: numbers.length == 1 ? 'Hole ${numbers.first} has no score' : '${numbers.length} holes have no score',
+        footer: _twoButtons(ctx, quiet: 'Go to hole ${numbers.first}', onQuiet: () => Navigator.pop(ctx, 'go'), main: 'Finish early', onMain: () => Navigator.pop(ctx, 'early')),
+        children: [
+          _body('${numbers.length == 1 ? 'Hole' : 'Holes'} $list ${numbers.length == 1 ? 'needs' : 'need'} a score before the round can count for your handicap. Finish early to save it without counting.'),
+        ],
+      ),
     );
-    if (ok) _finishRound(useForAnalytics: false);
+    if (choice == 'go') {
+      _goTo(missing.first);
+    } else if (choice == 'early') {
+      _showFinishEarlyDialog();
+    }
   }
 
   Future<void> _showQuitDialog() async {
-    final ok = await _confirm('Quit this round?', 'Nothing from this round will be saved.', 'Quit', danger: true);
-    if (ok && mounted) Navigator.pop(context);
-  }
-}
-
-class _StepperBtn extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool primary;
-  const _StepperBtn({required this.icon, required this.label, required this.onTap, this.primary = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 72,
-          height: 72,
-          decoration: BoxDecoration(color: primary ? Ob.lime : Ob.field, borderRadius: BorderRadius.circular(18)),
-          child: Icon(icon, color: primary ? Ob.ink : Ob.cream, size: 32),
-        ),
+    final ok = await _sheet<bool>(
+      (ctx) => FoSheet(
+        title: 'Quit this round?',
+        footer: _twoButtons(ctx, quiet: 'Keep playing', onQuiet: () => Navigator.pop(ctx, false), main: 'Quit', onMain: () => Navigator.pop(ctx, true), destructive: true),
+        children: [_body('Nothing from this round will be saved.')],
       ),
     );
-  }
-}
-
-class _StatRow extends StatelessWidget {
-  final String label;
-  final String? value;
-  final List<String> options;
-  final Function(String) onSelect;
-  const _StatRow({required this.label, required this.value, required this.options, required this.onSelect});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(children: [
-      Expanded(child: Text(label, style: Ob.body(16, weight: FontWeight.w400))),
-      for (final o in options)
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onSelect(o);
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              constraints: const BoxConstraints(minWidth: 42),
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: value == o ? Ob.lime : Ob.field, borderRadius: BorderRadius.circular(10)),
-              child: Text(o, style: Ob.body(13, weight: FontWeight.w800, color: value == o ? Ob.ink : Ob.cream)),
-            ),
-          ),
-        ),
-    ]);
-  }
-}
-
-class _GIRRow extends StatelessWidget {
-  final bool isSelected;
-  final VoidCallback onTap;
-  const _GIRRow({required this.isSelected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(children: [
-      Expanded(child: Text('Green in regulation', style: Ob.body(16, weight: FontWeight.w400))),
-      GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(color: isSelected ? Ob.lime : Ob.field, borderRadius: BorderRadius.circular(10)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (isSelected) ...[const Icon(LucideIcons.check, color: Ob.ink, size: 15), const SizedBox(width: 6)],
-            Text(isSelected ? 'Yes' : 'No', style: Ob.body(13, weight: FontWeight.w800, color: isSelected ? Ob.ink : Ob.cream)),
-          ]),
-        ),
-      ),
-    ]);
+    if (ok == true && mounted) Navigator.pop(context);
   }
 }

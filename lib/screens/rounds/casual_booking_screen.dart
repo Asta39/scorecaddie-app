@@ -1,20 +1,34 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:intl/intl.dart';
-import 'package:add_2_calendar/add_2_calendar.dart';
-import '../onboarding/ob_widgets.dart';
+
+import '../../core/config/app_config.dart';
+import '../../core/providers/club_feed_provider.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/booking_providers.dart';
+import '../../providers/social_providers.dart';
+import '../../widgets/folio/fo_page.dart';
+import '../../widgets/folio/folio.dart';
 import '../../widgets/profile_image.dart';
 import '../../widgets/top_notification.dart';
-import '../onboarding/ob_app.dart';
-import '../onboarding/ob_forms.dart';
 import '../onboarding/ob_style.dart';
 
+/// One tee time on one day, as the club's tee sheet has it.
+class _Slot {
+  const _Slot(this.time, this.open, this.blocked, this.reason);
+  final String time; // "07:20"
+  final int open; // places left
+  final bool blocked;
+  final String? reason;
+  bool get full => blocked || open <= 0;
+}
+
+/// Book a tee time in four steps: club, day and time, players, review.
 class CasualBookingScreen extends ConsumerStatefulWidget {
   const CasualBookingScreen({super.key});
 
@@ -23,177 +37,270 @@ class CasualBookingScreen extends ConsumerStatefulWidget {
 }
 
 class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
-  int _currentStep = 0;
-  String? _selectedCourseId;
-  DateTime? _selectedDate;
-  String? _selectedTimeSlot;
-  final List<Map<String, dynamic>> _guestPlayers = [];
-  bool _beNotified = true;
-  bool _isLoading = false;
-  
-  List<Map<String, dynamic>> _courses = [];
-  bool _isLoadingCourses = true;
-  Set<String> _homeClubs = {};
-  
-  List<Map<String, dynamic>> _availableSlots = [];
-  bool _isLoadingSlots = false;
+  static const _onAccent = ObColor(Color(0xFFFFFFFF), Color(0xFF0B1A02));
+  static const _maxGuests = 3;
 
   final supabase = Supabase.instance.client;
+
+  int _step = 0;
+  String? _courseId;
+  DateTime? _date;
+  String? _time;
+  final List<Map<String, dynamic>> _guests = []; // {id, name, avatarUrl, type: app_user|guest}
+  bool _remind = true;
+  bool _booking = false;
+
+  List<Map<String, dynamic>> _courses = [];
+  bool _loadingCourses = true;
+
+  /// Tee sheets already asked for, by course and day, and the ones already in.
+  final Map<String, Future<List<_Slot>>> _sheets = {};
+  final Map<String, List<_Slot>> _loaded = {};
+
+  // Step 3: search for someone else.
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode();
+  List<Map<String, dynamic>> _found = [];
+  bool _searching = false;
 
   @override
   void initState() {
     super.initState();
-    _fetchCourses();
+    _loadCourses();
   }
 
-  Future<void> _fetchCourses() async {
-    try {
-      final response = await supabase.from('Course').select('id, name, location').order('name');
-      final coursesList = List<Map<String, dynamic>>.from(response);
-      final Map<String, Map<String, dynamic>> uniqueCourses = {};
-      for (var course in coursesList) {
-        uniqueCourses[course['name']] = course;
-      }
-      final sortedCourses = uniqueCourses.values.toList();
-      
-      Set<String> homeCourseIds = {};
-      try {
-        final user = supabase.auth.currentUser;
-        if (user != null) {
-          final membershipRes = await supabase.from('player_club_memberships').select('club_id, clubs(name)').eq('player_id', user.id).eq('status', 'active');
-          
-          final myClubNames = (membershipRes as List).map((m) {
-            final name = (m['clubs'] as Map)['name']?.toString().toLowerCase() ?? '';
-            return name.replaceAll('golf club', '').replaceAll('club', '').trim();
-          }).where((n) => n.isNotEmpty).toSet();
+  @override
+  void dispose() {
+    _search.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
 
-          for (var course in sortedCourses) {
-             final courseName = course['name'].toString().toLowerCase().replaceAll('golf club', '').replaceAll('club', '').trim();
-             if (myClubNames.contains(courseName)) {
-                homeCourseIds.add(course['id'].toString());
-             }
-          }
-          
-          sortedCourses.sort((a, b) {
-            final aIsHome = homeCourseIds.contains(a['id'].toString());
-            final bIsHome = homeCourseIds.contains(b['id'].toString());
-            if (aIsHome && !bIsHome) return -1;
-            if (!aIsHome && bIsHome) return 1;
-            return a['name'].toString().compareTo(b['name'].toString());
-          });
-        }
-      } catch (e) {
-        sortedCourses.sort((a, b) => a['name'].toString().compareTo(b['name'].toString()));
+  // ── Data ────────────────────────────────────────────────────────────────
+
+  Future<void> _loadCourses() async {
+    try {
+      final res = await supabase.from('Course').select('id, name, location, par18').order('name', ascending: true);
+      final byName = <String, Map<String, dynamic>>{};
+      for (final c in List<Map<String, dynamic>>.from(res)) {
+        byName.putIfAbsent(c['name'].toString(), () => c);
       }
-      
-      if (mounted) {
-        setState(() {
-          _homeClubs = homeCourseIds;
-          _courses = sortedCourses;
-          _isLoadingCourses = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _courses = byName.values.toList();
+        _loadingCourses = false;
+        _courseId ??= _home?['id']?.toString();
+      });
     } catch (e) {
-      debugPrint('Error fetching courses: $e');
-      if (mounted) setState(() => _isLoadingCourses = false);
+      debugPrint('Booking: courses: $e');
+      if (mounted) setState(() => _loadingCourses = false);
     }
   }
 
-  Future<void> _fetchAvailableSlots(DateTime date) async {
-    if (_selectedCourseId == null) return;
-    setState(() => _isLoadingSlots = true);
-    
-    try {
-      final String dateStr = "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
-      final List<Map<String, dynamic>> slots = [];
-      
-      try {
-        final res = await supabase.rpc('get_available_tee_times', params: {
-          'p_course_id': _selectedCourseId,
-          'p_date': dateStr,
-        });
-        final List<dynamic> data = res;
-        for (final row in data) {
-          final timeStr = row['time_slot'].toString().substring(0, 5);
-          final spots = row['remaining_capacity'] as int;
-          slots.add({
-            'time': timeStr,
-            'available': spots,
-            'blocked': spots == 0 || row['is_blocked'] == true,
-            'reason': row['is_blocked'] == true ? row['block_reason'] : (spots == 0 ? 'Full' : null),
-          });
-        }
-      } catch (e) {
-        debugPrint('Error with get_available_tee_times: $e');
-      }
+  static String _norm(String n) => n.toLowerCase().replaceAll(RegExp(r'\b(golf|country|club|and|&)\b'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
 
-      if (mounted) {
-        setState(() {
-          _availableSlots = slots;
-          _isLoadingSlots = false;
-          _selectedTimeSlot = null;
-        });
+  /// The golfer's home club among the bookable courses, if it's one of them.
+  Map<String, dynamic>? get _home {
+    final name = ref.read(homeClubNameProvider);
+    if (name == null || name.isEmpty) return null;
+    final n = _norm(name);
+    return _courses.where((c) => _norm(c['name'].toString()) == n).firstOrNull;
+  }
+
+  Map<String, dynamic>? get _course => _courses.where((c) => c['id'].toString() == _courseId).firstOrNull;
+
+  static String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// A course's tee sheet for a day; times already gone today are left out.
+  Future<List<_Slot>> _sheet(String courseId, DateTime day) {
+    final key = '$courseId|${_ymd(day)}';
+    return _sheets[key] ??= _fetchSheet(courseId, day).then((slots) => _loaded[key] = slots).catchError((Object e) {
+      _sheets.remove(key); // let a retry ask again
+      throw e;
+    });
+  }
+
+  /// A tee sheet that's already in, so a page can draw it straight away.
+  List<_Slot>? _peek(String courseId, DateTime day) => _loaded['$courseId|${_ymd(day)}'];
+
+  Future<List<_Slot>> _fetchSheet(String courseId, DateTime day) async {
+    {
+      final res = await supabase.rpc('get_available_tee_times', params: {'p_course_id': courseId, 'p_date': _ymd(day)});
+      final now = DateTime.now();
+      final today = DateUtils.isSameDay(day, now);
+      final slots = <_Slot>[];
+      for (final row in List<Map<String, dynamic>>.from(res as List)) {
+        final t = row['time_slot'].toString().substring(0, 5);
+        if (today) {
+          final p = t.split(':');
+          if (DateTime(day.year, day.month, day.day, int.parse(p[0]), int.parse(p[1])).isBefore(now)) continue;
+        }
+        slots.add(_Slot(t, (row['remaining_capacity'] as num?)?.toInt() ?? 0, row['is_blocked'] == true, row['block_reason']?.toString()));
       }
-    } catch (e) {
-      debugPrint('Error fetching slots: $e');
-      if (mounted) setState(() => _isLoadingSlots = false);
+      slots.sort((a, b) => a.time.compareTo(b.time));
+      return slots;
     }
   }
 
-  static const _stepTitles = ['Where are you playing?', 'When do you want to play?', 'Who\'s playing?', 'Look right?'];
+  static DateTime get _today => DateUtils.dateOnly(DateTime.now());
+  static DateTime get _saturday => _today.add(Duration(days: (DateTime.saturday - _today.weekday) % 7));
+
+  static String _dayShort(DateTime d) => DateUtils.isSameDay(d, _today) ? 'Today' : DateFormat('EEE').format(d);
+
+  // ── Flow ────────────────────────────────────────────────────────────────
 
   void _back() {
-    if (_currentStep > 0) {
-      setState(() => _currentStep--);
+    if (_step > 0) {
+      setState(() => _step--);
     } else {
       context.pop();
     }
   }
 
+  void _goTo(int step) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _step = step);
+  }
+
+  bool get _canContinue => switch (_step) {
+        0 => _courseId != null,
+        1 => _date != null && _time != null,
+        _ => true,
+      };
+
+  /// Today, or the first day after it with a time still open.
+  Future<DateTime> _firstOpenDay(String courseId) async {
+    for (var i = 0; i < 14; i++) {
+      final d = _today.add(Duration(days: i));
+      final slots = await _sheet(courseId, d).catchError((_) => <_Slot>[]);
+      if (slots.any((s) => !s.full)) return d;
+    }
+    return _today;
+  }
+
+  Future<void> _next() async {
+    if (_step < 3) {
+      if (_step == 0 && _date == null) _date = await _firstOpenDay(_courseId!);
+      if (!mounted) return;
+      _goTo(_step + 1);
+    } else {
+      await _book();
+    }
+  }
+
+  Future<void> _book() async {
+    final course = _course;
+    if (course == null || _date == null || _time == null) return;
+    setState(() => _booking = true);
+    final when = '${DateFormat('EEE d MMM').format(_date!)} at $_time';
+    try {
+      final user = ref.read(authStateProvider).valueOrNull;
+      if (user == null) throw Exception('Not signed in');
+
+      if (AppConfig.demoMode) {
+        // Demo bookings stay on this phone.
+        final me = ref.read(userProfileProvider).valueOrNull;
+        final booking = CasualTeeTimeBooking(
+          id: 'demo-${DateTime.now().microsecondsSinceEpoch}',
+          courseId: course['id'].toString(),
+          courseName: course['name'].toString(),
+          bookingDate: _date!,
+          teeTime: '$_time:00',
+          status: 'CONFIRMED',
+          paymentStatus: 'PENDING',
+          players: [
+            TeeTimePlayer(name: me?.name ?? 'You', userId: user.id, avatarUrl: me?.avatarUrl, isYou: true),
+            for (final g in _guests) TeeTimePlayer(name: g['name'].toString(), userId: g['id']?.toString(), avatarUrl: g['avatarUrl']?.toString(), isGuest: g['type'] == 'guest'),
+          ],
+        );
+        ref.read(demoTeeTimesProvider.notifier).state = [...ref.read(demoTeeTimesProvider), booking];
+      } else {
+        final res = await supabase.from('casual_tee_time_bookings').insert({
+          'course_id': course['id'],
+          'booking_date': _ymd(_date!),
+          'tee_time': '$_time:00',
+          'player_id': user.id,
+          'status': 'CONFIRMED',
+          'payment_status': 'PENDING',
+        }).select().single();
+        final bookingId = res['id'];
+        await supabase.from('casual_tee_time_players').insert({
+          'booking_id': bookingId,
+          'user_id': user.id,
+          'custom_name': null,
+          'is_guest': false,
+          'notify': _remind,
+        });
+        for (final g in _guests) {
+          await supabase.from('casual_tee_time_players').insert({
+            'booking_id': bookingId,
+            'user_id': g['id'],
+            'custom_name': g['id'] == null ? g['name'] : null,
+            'is_guest': g['id'] == null,
+          });
+        }
+        ref.invalidate(casualTeeTimeBookingsProvider);
+      }
+      if (!mounted) return;
+      TopNotification.showSuccess(context, 'You’re booked: $when');
+      context.pushReplacement('/tee-times');
+    } catch (e) {
+      debugPrint('Booking error: $e');
+      if (mounted) TopNotification.showError(context, 'Couldn’t book $when. Try another time.');
+    } finally {
+      if (mounted) setState(() => _booking = false);
+    }
+  }
+
+  // ── Page ────────────────────────────────────────────────────────────────
+
+  static const _titles = ['Where are you playing?', 'When do you want to play?', 'Who’s playing?', 'Look right?'];
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(homeClubNameProvider); // memberships can arrive after the clubs
+    if (_courseId == null && !_loadingCourses) _courseId = _home?['id']?.toString();
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final label = switch (_step) { 3 => _booking ? 'Booking…' : 'Book it', 2 => 'Review booking', _ => 'Continue' };
+    final enabled = _canContinue && !_booking;
+
     return PopScope(
-      canPop: _currentStep == 0,
+      canPop: _step == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
-      child: Scaffold(
-        backgroundColor: Ob.bg,
-        body: DefaultTextStyle(
-          style: Ob.textBase,
-          child: SafeArea(
-            bottom: false,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Ob.overlay,
+        child: Scaffold(
+          backgroundColor: Ob.bg,
+          body: DefaultTextStyle(
+            style: Ob.textBase,
             child: Column(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                child: ObTopBar('Book a tee time', onBack: _back, actions: [Text('${_currentStep + 1}/4', style: Ob.display(18, color: Ob.creamA(.6)))]),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                child: Row(children: [
-                  for (var i = 0; i < 4; i++)
-                    Expanded(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 300),
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        height: 6,
-                        decoration: BoxDecoration(color: i <= _currentStep ? Ob.lime : Ob.creamA(.1), borderRadius: BorderRadius.circular(3)),
-                      ),
+              Expanded(
+                child: Stack(children: [
+                  SafeArea(
+                    bottom: false,
+                    child: ListView(
+                      key: ValueKey(_step),
+                      padding: const EdgeInsets.fromLTRB(16, kFoTopBarSpace + 6, 16, 24),
+                      children: [
+                        _header(),
+                        const SizedBox(height: 28),
+                        ...switch (_step) { 0 => _clubStep(), 1 => _timeStep(), 2 => _playersStep(), _ => _reviewStep() },
+                      ],
                     ),
+                  ),
+                  FoTopBar(onBack: _back, middle: _stepBar()),
                 ]),
               ),
-              Expanded(
-                child: ListView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-                  children: [
-                    Text(_stepTitles[_currentStep], style: Ob.display(30, height: 1.05)),
-                    const SizedBox(height: 16),
-                    _buildCurrentStep(),
-                  ],
+              Container(
+                color: Ob.bg,
+                padding: EdgeInsets.fromLTRB(16, 12, 16, bottomInset > 0 ? bottomInset : 20),
+                child: Opacity(
+                  opacity: enabled ? 1 : .4,
+                  child: FoPill(label: label, background: Fo.green, foreground: _onAccent, onTap: enabled ? _next : null),
                 ),
               ),
-              _buildBottomBar(),
             ]),
           ),
         ),
@@ -201,135 +308,241 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
     );
   }
 
-  Widget _buildCurrentStep() {
-    switch (_currentStep) {
-      case 0:
-        return _buildCourseSelection();
-      case 1:
-        return _buildDateAndTimeSelection();
-      case 2:
-        return _buildPlayerSelection();
-      case 3:
-        return _buildConfirmation();
-      default:
-        return const SizedBox.shrink();
-    }
+  /// How far through the four steps, centred in the top bar.
+  Widget _stepBar() {
+    return Semantics(
+      label: 'Step ${_step + 1} of 4',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(2),
+        child: SizedBox(
+          width: 132,
+          height: 4,
+          child: Stack(children: [
+            Positioned.fill(child: ColoredBox(color: Fo.fill)),
+            AnimatedFractionallySizedBox(
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              widthFactor: (_step + 1) / 4,
+              heightFactor: 1,
+              child: DecoratedBox(decoration: BoxDecoration(color: Fo.green, borderRadius: BorderRadius.circular(2))),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 
-  Widget _buildCourseSelection() {
-    if (_isLoadingCourses) return const Padding(padding: EdgeInsets.all(40), child: Center(child: CupertinoActivityIndicator(color: Ob.lime)));
-    if (_courses.isEmpty) return ObCard(child: Text('Couldn\'t load courses. Go back and try again.', style: Ob.body(14, color: Ob.creamA(.7))));
-    return Column(children: [
-      for (final c in _courses)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: ObSelectTile(
-            selected: _selectedCourseId == c['id'].toString(),
-            onTap: () => setState(() => _selectedCourseId = c['id'].toString()),
-            child: Row(children: [
-              ObCrest(c['name'].toString(), size: 46),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(c['name'].toString(), style: Ob.body(15, weight: FontWeight.w800)),
-                  Text(c['location']?.toString() ?? 'Kenya', style: Ob.body(12, color: Ob.creamA(.55))),
-                ]),
-              ),
-              if (_homeClubs.contains(c['id'].toString())) const ObChip('Home club', on: true),
-            ]),
-          ),
-        ),
+  Widget _header() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Book a tee time · ${_step + 1} of 4', style: Fo.t(15, weight: FontWeight.w600, color: Fo.green, height: 20 / 15)),
+          const SizedBox(height: 2),
+          Semantics(header: true, child: Text(_titles[_step], style: Fo.t(34, weight: FontWeight.w700, height: 41 / 34, spacing: -0.4))),
+          if (_step == 2) ...[
+            const SizedBox(height: 4),
+            Text('Add up to $_maxGuests more to your group.', style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+          ],
+        ]),
+      ),
     ]);
   }
 
-  Widget _buildDateAndTimeSelection() {
-    final today = DateUtils.dateOnly(DateTime.now());
-    final days = [for (var i = 0; i < 14; i++) today.add(Duration(days: i))];
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(
-        height: 84,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: days.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (_, i) {
-            final d = days[i];
-            final on = _selectedDate != null && DateUtils.isSameDay(_selectedDate, d);
-            return ObSelectTile(
-              selected: on,
-              width: 64,
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              onTap: () {
-                setState(() => _selectedDate = d);
-                _fetchAvailableSlots(d);
-              },
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text(i == 0 ? 'Today' : DateFormat('EEE').format(d), style: Ob.body(11, weight: FontWeight.w700, color: on ? Ob.lime : Ob.creamA(.6))),
-                Text('${d.day}', style: Ob.display(24, height: 1.1)),
-                Text(DateFormat('MMM').format(d), style: Ob.body(10, color: Ob.creamA(.5))),
-              ]),
-            );
+  // ── 1. Club ─────────────────────────────────────────────────────────────
+
+  List<Widget> _clubStep() {
+    if (_loadingCourses) return const [Padding(padding: EdgeInsets.all(40), child: Center(child: CupertinoActivityIndicator()))];
+    if (_courses.isEmpty) {
+      return [_note('Couldn’t load the clubs. Check your connection and try again.', action: 'Try again', onAction: () {
+        setState(() => _loadingCourses = true);
+        _loadCourses();
+      })];
+    }
+    final home = _home;
+    final others = _courses.where((c) => c != home).toList();
+    return [
+      if (home != null) ...[
+        _h2('Your home club'),
+        _HomeClubCard(
+          course: home,
+          selected: _courseId == home['id'].toString(),
+          saturday: _saturday,
+          sheet: _sheet,
+          peek: _peek,
+          onSelect: () => setState(() => _courseId = home['id'].toString()),
+          onPick: (day, time) {
+            setState(() {
+              _courseId = home['id'].toString();
+              _date = day;
+              _time = time;
+            });
+            _goTo(2);
           },
         ),
-      ),
-      if (_selectedDate == null) ...[
-        const SizedBox(height: 20),
-        Text('Pick a day to see open slots.', style: Ob.body(14, color: Ob.creamA(.6))),
-      ] else ...[
-        const SizedBox(height: 22),
-        ObEyebrow('Open slots · ${DateFormat('EEE d MMM').format(_selectedDate!)}'),
-        const SizedBox(height: 10),
-        if (_isLoadingSlots)
-          const Padding(padding: EdgeInsets.all(30), child: Center(child: CupertinoActivityIndicator(color: Ob.lime)))
-        else if (_availableSlots.isEmpty)
-          ObCard(child: Text('No slots open that day. Try another.', style: Ob.body(14, color: Ob.creamA(.7))))
-        else
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 1.7, crossAxisSpacing: 8, mainAxisSpacing: 8),
-            itemCount: _availableSlots.length,
+        const SizedBox(height: 28),
+      ],
+      _h2(home == null ? 'Clubs' : 'Other clubs'),
+      for (var i = 0; i < others.length; i++)
+        _ClubRow(
+          course: others[i],
+          first: i == 0,
+          last: i == others.length - 1,
+          selected: _courseId == others[i]['id'].toString(),
+          saturday: _saturday,
+          sheet: _sheet,
+          peek: _peek,
+          onTap: () async {
+            final id = others[i]['id'].toString();
+            setState(() {
+              if (_courseId != id) _time = null;
+              _courseId = id;
+            });
+            _date ??= await _firstOpenDay(id);
+            if (mounted) _goTo(1);
+          },
+        ),
+    ];
+  }
+
+  // ── 2. Day and time ─────────────────────────────────────────────────────
+
+  List<Widget> _timeStep() {
+    final days = [for (var i = 0; i < 14; i++) _today.add(Duration(days: i))];
+    final date = _date ?? _today;
+    return [
+      LayoutBuilder(builder: (context, c) {
+        final w = (c.maxWidth - 4 * 8) / 5; // five days across, more to the right
+        return SizedBox(
+          height: 70,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            itemCount: days.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (_, i) {
-              final slot = _availableSlots[i];
-              final blocked = slot['blocked'] == true;
-              final on = _selectedTimeSlot == slot['time'];
-              return Opacity(
-                opacity: blocked ? .4 : 1,
-                child: ObSelectTile(
-                  selected: on,
-                  padding: EdgeInsets.zero,
-                  onTap: blocked ? null : () => setState(() => _selectedTimeSlot = slot['time']),
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Text(slot['time'], style: Ob.display(20, color: on ? Ob.lime : Ob.cream).copyWith(decoration: blocked ? TextDecoration.lineThrough : null)),
-                    Text(
-                      blocked ? (slot['reason']?.toString() ?? 'Taken') : '${slot['available']} ${slot['available'] == 1 ? 'spot' : 'spots'}',
-                      style: Ob.body(11, color: Ob.creamA(.55)),
-                    ),
-                  ]),
+              final d = days[i];
+              final on = DateUtils.isSameDay(d, date);
+              return Semantics(
+                button: true,
+                selected: on,
+                label: DateFormat('EEEE d MMMM').format(d),
+                excludeSemantics: true,
+                child: FoPress(
+                  onTap: () => setState(() {
+                    if (!DateUtils.isSameDay(_date, d)) _time = null;
+                    _date = d;
+                  }),
+                  child: Container(
+                    width: w,
+                    decoration: BoxDecoration(color: on ? Fo.green : Ob.cardFill, borderRadius: BorderRadius.circular(16)),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Text(_dayShort(d), style: Fo.t(13, weight: FontWeight.w600, color: on ? _onAccent : Fo.sec, height: 16 / 13)),
+                      const SizedBox(height: 2),
+                      Text('${d.day}', style: Fo.t(22, weight: FontWeight.w700, color: on ? _onAccent : null, height: 26 / 22)),
+                    ]),
+                  ),
                 ),
               );
             },
           ),
-      ],
-    ]);
+        );
+      }),
+      const SizedBox(height: 28),
+      FutureBuilder<List<_Slot>>(
+        future: _sheet(_courseId!, date),
+        builder: (context, snap) {
+          final heading = DateFormat('EEE d MMM').format(date);
+          final cached = _peek(_courseId!, date); // drawn at once when it's already in
+          if (cached == null && snap.connectionState != ConnectionState.done) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _h2(heading),
+              const Padding(padding: EdgeInsets.all(30), child: Center(child: CupertinoActivityIndicator())),
+            ]);
+          }
+          if (cached == null && snap.hasError) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _h2(heading),
+              _note('Couldn’t load the times. Check your connection and try again.', action: 'Try again', onAction: () => setState(() {})),
+            ]);
+          }
+          final slots = cached ?? snap.data!;
+          final open = slots.where((s) => !s.full).length;
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                Expanded(child: Semantics(header: true, child: Text(heading, style: Fo.t(22, weight: FontWeight.w700, height: 28 / 22, spacing: -0.2)))),
+                if (slots.isNotEmpty) Text('$open of ${slots.length} open', style: Fo.t(15, color: Fo.sec)),
+              ]),
+            ),
+            if (slots.isEmpty)
+              _note(DateUtils.isSameDay(date, _today) ? 'No more tee times today. Try another day.' : 'No tee times that day. Try another.')
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.zero,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisExtent: 58, crossAxisSpacing: 8, mainAxisSpacing: 8),
+                itemCount: slots.length,
+                itemBuilder: (_, i) => _slotTile(slots[i]),
+              ),
+          ]);
+        },
+      ),
+    ];
   }
 
-  // Inline player search (step 3).
-  final _playerSearch = TextEditingController();
-  List<Map<String, dynamic>> _found = [];
-  bool _searching = false;
+  Widget _slotTile(_Slot s) {
+    final on = !s.full && _time == s.time;
+    final sub = s.full ? (s.blocked ? (s.reason?.isNotEmpty == true ? s.reason! : 'Closed') : 'Full') : '${s.open} ${s.open == 1 ? 'spot' : 'spots'}';
+    return Semantics(
+      button: !s.full,
+      selected: on,
+      label: '${s.time}, $sub',
+      excludeSemantics: true,
+      child: FoPress(
+        onTap: s.full ? null : () => setState(() => _time = s.time),
+        child: Container(
+          decoration: BoxDecoration(color: on ? Fo.green : (s.full ? Fo.fill : Ob.cardFill), borderRadius: BorderRadius.circular(14)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(s.time, style: Fo.t(17, weight: FontWeight.w600, color: on ? _onAccent : (s.full ? Fo.sec : null), height: 22 / 17)),
+            const SizedBox(height: 1),
+            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(12, color: on ? _onAccent : Fo.sec, height: 16 / 12)),
+          ]),
+        ),
+      ),
+    );
+  }
 
-  Future<void> _search(String q) async {
-    if (q.trim().length < 2) {
+  // ── 3. Players ──────────────────────────────────────────────────────────
+
+  bool get _full => _guests.length >= _maxGuests;
+
+  void _add(Map<String, dynamic> g) {
+    if (_full || (g['id'] != null && _guests.any((x) => x['id'] == g['id']))) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _guests.add(g);
+      _found = [];
+      _search.clear();
+    });
+  }
+
+  void _remove(Map<String, dynamic> g) => setState(() => _guests.remove(g));
+
+  Future<void> _find(String q) async {
+    final term = q.trim().replaceFirst(RegExp(r'^@'), '');
+    if (term.length < 2) {
       setState(() => _found = []);
       return;
     }
     setState(() => _searching = true);
     try {
-      final res = await supabase.from('User').select('id, name, avatarUrl').eq('role', 'PLAYER').ilike('name', '%${q.trim()}%').limit(6);
+      final res = await supabase.from('User').select('id, name, avatarUrl').eq('role', 'PLAYER').ilike('name', '%$term%').limit(6);
       final me = supabase.auth.currentUser?.id;
-      if (mounted) {
-        setState(() => _found = List<Map<String, dynamic>>.from(res).where((u) => u['id'] != me && !_guestPlayers.any((g) => g['id'] == u['id'])).toList());
+      if (mounted && _search.text.trim().replaceFirst(RegExp(r'^@'), '') == term) {
+        setState(() => _found = List<Map<String, dynamic>>.from(res).where((u) => u['id'] != me && !_guests.any((g) => g['id'] == u['id'])).toList());
       }
     } catch (e) {
       debugPrint('Player search: $e');
@@ -338,322 +551,617 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
     }
   }
 
-  @override
-  void dispose() {
-    _playerSearch.dispose();
-    super.dispose();
+  List<Widget> _playersStep() {
+    final me = ref.watch(userProfileProvider).valueOrNull;
+    final friends = [...(ref.watch(friendsProvider).valueOrNull ?? const [])]..sort((a, b) => (a.friendName ?? '').toLowerCase().compareTo((b.friendName ?? '').toLowerCase()));
+    final term = _search.text.trim().replaceFirst(RegExp(r'^@'), '');
+
+    Widget member({required String name, String? avatar, required String label, Color? labelColor, Map<String, dynamic>? removable}) => Column(children: [
+          Stack(clipBehavior: Clip.none, children: [
+            _Avatar(name: name, url: avatar, size: 56),
+            if (removable != null)
+              Positioned(
+                top: -4,
+                right: -6,
+                child: Semantics(
+                  button: true,
+                  label: 'Remove $name',
+                  excludeSemantics: true,
+                  child: FoPress(
+                    onTap: () => _remove(removable),
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(color: Fo.chev, shape: BoxShape.circle, border: Border.all(color: Ob.cardFill, width: 2)),
+                      child: Icon(LucideIcons.x, size: 12, color: Ob.cardFill),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 6),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Fo.t(13, weight: FontWeight.w600, color: labelColor, height: 16 / 13)),
+        ]);
+
+    Widget open() => Semantics(
+          button: true,
+          label: 'Open place. Search for someone to add.',
+          excludeSemantics: true,
+          child: FoPress(
+            onTap: () => _searchFocus.requestFocus(),
+            child: Column(children: [
+              SizedBox(width: 56, height: 56, child: CustomPaint(painter: _DashedCircle(Fo.chev), child: Icon(LucideIcons.plus, size: 20, color: Fo.sec))),
+              const SizedBox(height: 6),
+              Text('Open', style: Fo.t(13, weight: FontWeight.w600, color: Fo.sec, height: 16 / 13)),
+            ]),
+          ),
+        );
+
+    return [
+      Semantics(
+        label: 'Your group, ${_guests.length + 1} of ${_maxGuests + 1} places filled',
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
+          decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(22)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: member(name: me?.name ?? 'You', avatar: me?.avatarUrl, label: 'You')),
+            for (final g in _guests) Expanded(child: member(name: g['name'].toString(), avatar: g['avatarUrl']?.toString(), label: g['name'].toString().split(' ').first, removable: g)),
+            for (var i = _guests.length; i < _maxGuests; i++) Expanded(child: open()),
+          ]),
+        ),
+      ),
+      if (friends.isNotEmpty) ...[
+        const SizedBox(height: 28),
+        _h2('Add your friends', sub: 'Friends you’ve added on ScoreCaddie.'),
+        _card(Column(children: [
+          for (var i = 0; i < friends.length; i++)
+            Builder(builder: (_) {
+              final f = friends[i];
+              final name = f.friendName ?? 'Golfer';
+              final added = _guests.where((g) => g['id'] == f.friendId).firstOrNull;
+              return _personRow(
+                name: name,
+                avatar: f.friendAvatar,
+                last: i == friends.length - 1,
+                trailing: added != null
+                    ? _addedButton(name, () => _remove(added))
+                    : _addButton(name, _full ? null : () => _add({'id': f.friendId, 'name': name, 'avatarUrl': f.friendAvatar, 'type': 'app_user'})),
+              );
+            }),
+        ])),
+      ],
+      const SizedBox(height: 28),
+      _h2('Someone else?', sub: _full ? 'Your group is full. Remove someone to add another.' : 'Find any ScoreCaddie golfer by username.'),
+      Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(color: Fo.fill, borderRadius: BorderRadius.circular(12)),
+        child: Row(children: [
+          Icon(LucideIcons.search, size: 18, color: Fo.sec),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              controller: _search,
+              focusNode: _searchFocus,
+              enabled: !_full,
+              onChanged: (q) {
+                setState(() {});
+                _find(q);
+              },
+              cursorColor: Fo.green,
+              style: Fo.t(17, height: 22 / 17),
+              textInputAction: TextInputAction.search,
+              autocorrect: false,
+              decoration: InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+                hintText: 'Search @username',
+                hintStyle: Fo.t(17, color: Fo.sec, height: 22 / 17),
+              ),
+            ),
+          ),
+          if (_searching) const CupertinoActivityIndicator(radius: 8),
+        ]),
+      ),
+      if (!_full && term.length >= 2 && (_found.isNotEmpty || !_searching)) ...[
+        const SizedBox(height: 10),
+        _card(Column(children: [
+          for (final u in _found)
+            _personRow(
+              name: u['name']?.toString() ?? 'Golfer',
+              avatar: u['avatarUrl']?.toString(),
+              sub: 'On ScoreCaddie',
+              last: false,
+              trailing: _addButton(u['name']?.toString() ?? 'Golfer', () => _add({'id': u['id'], 'name': u['name'] ?? 'Golfer', 'avatarUrl': u['avatarUrl'], 'type': 'app_user'})),
+            ),
+          _personRow(
+            name: term,
+            sub: 'Not on ScoreCaddie? Add them as a guest.',
+            last: true,
+            trailing: _addButton('$term as a guest', () => _add({'id': null, 'name': term, 'type': 'guest'})),
+          ),
+        ])),
+      ],
+      const SizedBox(height: 28),
+      _card(Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Remind me 30 minutes before', style: Fo.t(17, height: 22 / 17)),
+              const SizedBox(height: 1),
+              Text('A notification before you tee off', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+            ]),
+          ),
+          CupertinoSwitch(value: _remind, activeTrackColor: Fo.green, onChanged: (v) => setState(() => _remind = v)),
+        ]),
+      )),
+    ];
   }
 
-  Widget _buildPlayerSelection() {
-    final me = ref.watch(userProfileProvider).valueOrNull;
-    final full = _guestPlayers.length >= 3;
-    final q = _playerSearch.text.trim();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Add up to 3 more to your group.', style: Ob.body(14, color: Ob.creamA(.62))),
-      const SizedBox(height: 12),
-      ObCard(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+  Widget _personRow({required String name, String? avatar, String? sub, required bool last, required Widget trailing}) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 16),
+      child: Row(children: [
+        _Avatar(name: name, url: avatar, size: 40),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.only(right: 16),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: last ? Colors.transparent : Fo.sep))),
             child: Row(children: [
-              Image.asset(ObBot.ball.idle, width: 44, height: 44),
-              const SizedBox(width: 12),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(me?.name ?? 'You', style: Ob.body(15, weight: FontWeight.w700)),
-                  Text('You · booking', style: Ob.body(12, color: Ob.creamA(.55))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(17, height: 22 / 17)),
+                  if (sub != null) ...[
+                    const SizedBox(height: 1),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                  ],
                 ]),
+              ),
+              const SizedBox(width: 8),
+              trailing,
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _addButton(String name, VoidCallback? onTap) => Semantics(
+        button: true,
+        label: 'Add $name',
+        excludeSemantics: true,
+        child: Opacity(
+          opacity: onTap == null ? .4 : 1,
+          child: FoPress(
+            onTap: onTap,
+            child: Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: Fo.tint, borderRadius: BorderRadius.circular(16)),
+              child: Text('Add', style: Fo.t(15, weight: FontWeight.w600, color: Fo.green)),
+            ),
+          ),
+        ),
+      );
+
+  Widget _addedButton(String name, VoidCallback onTap) => Semantics(
+        button: true,
+        label: '$name is in your group. Tap to remove.',
+        excludeSemantics: true,
+        child: FoPress(
+          onTap: onTap,
+          child: Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(color: Fo.green, shape: BoxShape.circle),
+            child: Icon(LucideIcons.check, size: 16, color: _onAccent),
+          ),
+        ),
+      );
+
+  // ── 4. Review ───────────────────────────────────────────────────────────
+
+  String _who() {
+    if (_guests.isEmpty) return 'Just you';
+    if (_guests.length == 1) return 'You and ${_guests.first['name']}';
+    final firsts = [for (final g in _guests) g['name'].toString().split(' ').first];
+    return 'You, ${firsts.sublist(0, firsts.length - 1).join(', ')} and ${firsts.last}';
+  }
+
+  List<Widget> _reviewStep() {
+    final course = _course;
+    if (course == null || _date == null || _time == null) {
+      return [_note('Something’s missing. Go back a step.')];
+    }
+    Widget row(FoTone tone, IconData icon, String label, String value, int step, {required bool last, Widget? leading}) => Semantics(
+          label: '$label: $value',
+          child: Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: Row(children: [
+              leading ?? FoTile(tone, icon, size: 30, iconSize: 17),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 66),
+                  padding: const EdgeInsets.only(right: 16),
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: last ? Colors.transparent : Fo.sep))),
+                  child: Row(children: [
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                          Text(label, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                          Text(value, style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
+                        ]),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Semantics(
+                      button: true,
+                      label: 'Change ${label.toLowerCase()}',
+                      excludeSemantics: true,
+                      child: FoPress(
+                        onTap: () => _goTo(step),
+                        child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('Change', style: Fo.t(15, color: Fo.green))),
+                      ),
+                    ),
+                  ]),
+                ),
               ),
             ]),
           ),
-          for (final (i, g) in _guestPlayers.indexed) ...[
-            const ObHair(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(children: [
-                ProfileImage(url: g['avatarUrl'], name: g['name'], size: 40, isCircle: true),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${g['name']}', style: Ob.body(15, weight: FontWeight.w700)),
-                    Text(g['type'] == 'guest' ? 'Guest' : 'On ScoreCaddie', style: Ob.body(12, color: Ob.creamA(.55))),
-                  ]),
-                ),
-                GestureDetector(
-                  onTap: () => setState(() => _guestPlayers.removeAt(i)),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(color: Ob.creamA(.08), shape: BoxShape.circle),
-                    child: const Icon(LucideIcons.x, size: 15, color: Ob.cream),
-                  ),
-                ),
-              ]),
-            ),
-          ],
-        ]),
-      ),
-      if (!full) ...[
-        const SizedBox(height: 12),
-        TextField(
-          controller: _playerSearch,
-          onChanged: _search,
-          cursorColor: Ob.lime,
-          style: Ob.body(15, weight: FontWeight.w600),
-          decoration: obInput(null, hint: 'Search ScoreCaddie players', prefix: Icon(LucideIcons.search, size: 18, color: Ob.creamA(.5))).copyWith(
-            fillColor: Ob.creamA(.05),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Ob.creamA(.14), width: 2)),
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (_searching) const Padding(padding: EdgeInsets.all(12), child: Center(child: CupertinoActivityIndicator(color: Ob.lime))),
-        for (final u in _found)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _addRow(u['name'] ?? 'Golfer', 'On ScoreCaddie', u['avatarUrl'], () {
-              setState(() {
-                _guestPlayers.add({'id': u['id'], 'name': u['name'] ?? 'Golfer', 'avatarUrl': u['avatarUrl'], 'type': 'app_user'});
-                _found = [];
-                _playerSearch.clear();
-              });
-            }),
-          ),
-        if (q.length >= 2 && !_searching)
-          _addRow('Add "$q" as a guest', 'Not on ScoreCaddie', null, () {
-            setState(() {
-              _guestPlayers.add({'id': null, 'name': q, 'type': 'guest'});
-              _found = [];
-              _playerSearch.clear();
-            });
-          }),
-      ],
+        );
+    final home = _home?['id']?.toString() == _courseId;
+    return [
+      _card(Column(children: [
+        row(FoTone.green, LucideIcons.flag, 'Course', course['name'].toString(), 0, last: false, leading: FoCrest(course['name'].toString(), size: 30, radius: 7, logoUrl: course['logo_url']?.toString())),
+        row(FoTone.pink, LucideIcons.calendar, 'Date and time', '${DateFormat('EEE d MMM').format(_date!)} · $_time', 1, last: false),
+        row(FoTone.indigo, LucideIcons.users, 'Players', _who(), 2, last: true),
+      ])),
       const SizedBox(height: 12),
-      ObCard(
-        padding: const EdgeInsets.fromLTRB(16, 6, 10, 6),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Remind me 30 minutes before', style: Ob.body(15, weight: FontWeight.w700)),
-              Text('A push notification before you tee off', style: Ob.body(12, color: Ob.creamA(.55))),
-            ]),
-          ),
-          Switch.adaptive(value: _beNotified, activeTrackColor: Ob.lime, activeThumbColor: Ob.ink, onChanged: (v) => setState(() => _beNotified = v)),
-        ]),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          home
+              ? 'Green fees are paid at the pro shop. You can cancel from My tee times.'
+              : 'Green fees are paid at the pro shop, and guest rates may apply away from your home club. You can cancel from My tee times.',
+          style: Fo.t(13, color: Fo.sec, height: 18 / 13),
+        ),
       ),
-    ]);
+    ];
   }
 
-  Widget _addRow(String name, String sub, String? avatar, VoidCallback onTap) => ObCard(
-        onTap: onTap,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(children: [
-          ProfileImage(url: avatar, name: name, size: 40, isCircle: true),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Ob.body(15, weight: FontWeight.w700)),
-              Text(sub, style: Ob.body(12, color: Ob.creamA(.55))),
-            ]),
-          ),
-          Container(
-            width: 36,
-            height: 36,
-            decoration: const BoxDecoration(color: Ob.lime, shape: BoxShape.circle),
-            child: const Icon(LucideIcons.plus, size: 16, color: Ob.ink),
-          ),
+  // ── Pieces ──────────────────────────────────────────────────────────────
+
+  Widget _h2(String text, {String? sub}) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Semantics(header: true, child: Text(text, style: Fo.t(22, weight: FontWeight.w700, height: 28 / 22, spacing: -0.2))),
+          if (sub != null) ...[
+            const SizedBox(height: 2),
+            Text(sub, style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+          ],
         ]),
       );
 
-  String _whenLabel() {
-    if (_selectedDate == null || _selectedTimeSlot == null) return '';
-    final d = _selectedDate!;
-    final today = DateUtils.dateOnly(DateTime.now());
-    final day = DateUtils.isSameDay(d, today) ? 'Today' : (DateUtils.isSameDay(d, today.add(const Duration(days: 1))) ? 'Tomorrow' : DateFormat('EEE d MMM').format(d));
-    return '$day, $_selectedTimeSlot';
-  }
+  Widget _card(Widget child) => ClipRRect(borderRadius: BorderRadius.circular(22), child: ColoredBox(color: Ob.cardFill, child: child));
 
-  String _whoLabel() => _guestPlayers.isEmpty ? 'Just you' : 'You and ${_guestPlayers.map((g) => (g['name'] as String).split(' ').first).join(', ')}';
-
-  Widget _buildConfirmation() {
-    final course = _courses.where((c) => c['id'].toString() == _selectedCourseId).firstOrNull;
-    if (course == null || _selectedDate == null || _selectedTimeSlot == null) {
-      return ObCard(child: Text('Something\'s missing. Go back a step.', style: Ob.body(14, color: Ob.creamA(.7))));
-    }
-    final home = _homeClubs.contains(_selectedCourseId);
-    Widget row(IconData icon, String label, String value) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: Ob.lime.withValues(alpha: .12), borderRadius: BorderRadius.circular(12)),
-              child: Icon(icon, size: 18, color: Ob.lime),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: Ob.body(12, weight: FontWeight.w700, color: Ob.creamA(.55))),
-                Text(value, style: Ob.body(16, weight: FontWeight.w800)),
-              ]),
-            ),
-          ]),
-        );
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ObCard(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(children: [
-          row(LucideIcons.flag, 'Course', course['name'].toString()),
-          const ObHair(),
-          row(LucideIcons.calendar, 'Date and time', _whenLabel()),
-          const ObHair(),
-          row(LucideIcons.users, 'Players', _whoLabel()),
+  Widget _note(String text, {String? action, VoidCallback? onAction}) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(22)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(text, style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+          if (action != null) ...[
+            const SizedBox(height: 10),
+            FoPress(onTap: onAction, child: Text(action, style: Fo.t(15, weight: FontWeight.w600, color: Fo.green))),
+          ],
         ]),
-      ),
-      const SizedBox(height: 12),
-      Text(
-        home ? 'Green fees are paid at the pro shop.' : 'Green fees are paid at the pro shop. It isn\'t your home club, so guest rates may apply.',
-        style: Ob.body(13, height: 1.5, color: Ob.creamA(.6)),
-      ),
-    ]);
-  }
-
-  Widget _buildBottomBar() {
-    final canProceed = switch (_currentStep) {
-      0 => _selectedCourseId != null,
-      1 => _selectedDate != null && _selectedTimeSlot != null,
-      _ => true,
-    };
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 10, 20, 14 + MediaQuery.of(context).padding.bottom),
-      child: SizedBox(
-        width: double.infinity,
-        child: ObButton(
-          onPressed: canProceed && !_isLoading
-              ? () async {
-                  if (_currentStep < 3) {
-                    setState(() => _currentStep++);
-                  } else {
-                    await _submitBooking();
-                  }
-                }
-              : null,
-          child: Text(_isLoading ? 'Booking…' : (_currentStep == 3 ? 'Book it' : (_currentStep == 2 ? 'Review booking' : 'Continue')), style: Ob.label(17, weight: FontWeight.w800)),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _submitBooking() async {
-    setState(() => _isLoading = true);
-    try {
-      final user = ref.read(authStateProvider).valueOrNull;
-      if (user == null) throw Exception('Not logged in');
-      
-      final dateStr = "${_selectedDate!.year}-${_selectedDate!.month.toString().padLeft(2, '0')}-${_selectedDate!.day.toString().padLeft(2, '0')}";
-      
-      final bookingRes = await supabase.from('casual_tee_time_bookings').insert({
-        'course_id': _selectedCourseId,
-        'booking_date': dateStr,
-        'tee_time': '$_selectedTimeSlot:00',
-        'player_id': user.id,
-        'status': 'CONFIRMED',
-        'payment_status': 'PENDING'
-      }).select().single();
-      
-      final bookingId = bookingRes['id'];
-      
-      // Add Host
-      await supabase.from('casual_tee_time_players').insert({
-        'booking_id': bookingId,
-        'user_id': user.id,
-        'custom_name': null,
-        'is_guest': false,
-        'notify': _beNotified,
-      });
-      
-      // Add Guests
-      for (final g in _guestPlayers) {
-        await supabase.from('casual_tee_time_players').insert({
-          'booking_id': bookingId,
-          'user_id': g['id'], 
-          'custom_name': g['id'] == null ? g['name'] : null,
-          'is_guest': g['id'] == null,
-        });
-      }
-      
-      if (mounted) {
-        ref.invalidate(casualTeeTimeBookingsProvider);
-        final course = _courses.where((c) => c['id'].toString() == _selectedCourseId).firstOrNull?['name']?.toString() ?? 'the course';
-        final start = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, int.parse(_selectedTimeSlot!.split(':')[0]), int.parse(_selectedTimeSlot!.split(':')[1]));
-        await Navigator.of(context).pushReplacement(MaterialPageRoute(
-          builder: (_) => _BookedScreen(when: _whenLabel(), course: course, who: _whoLabel(), start: start),
-        ));
-      }
-    } catch (e) {
-      debugPrint('Booking Error: $e');
-      if (mounted) TopNotification.showError(context, 'Couldn\'t book that slot. Try another time.');
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
+      );
 }
 
-class _BookedScreen extends StatelessWidget {
-  const _BookedScreen({required this.when, required this.course, required this.who, required this.start});
-  final String when, course, who;
-  final DateTime start;
+/// The home club, selected, with how busy Saturday is and its next open times.
+class _HomeClubCard extends StatefulWidget {
+  const _HomeClubCard({required this.course, required this.selected, required this.saturday, required this.sheet, required this.peek, required this.onSelect, required this.onPick});
+  final Map<String, dynamic> course;
+  final bool selected;
+  final DateTime saturday;
+  final Future<List<_Slot>> Function(String courseId, DateTime day) sheet;
+  final List<_Slot>? Function(String courseId, DateTime day) peek;
+  final VoidCallback onSelect;
+  final void Function(DateTime day, String time) onPick;
+
+  @override
+  State<_HomeClubCard> createState() => _HomeClubCardState();
+}
+
+class _HomeClubCardState extends State<_HomeClubCard> {
+  late final Future<List<_Slot>> _sat;
+  late final Future<List<(DateTime, String)>> _next;
+
+  String get _id => widget.course['id'].toString();
+
+  @override
+  void initState() {
+    super.initState();
+    _sat = widget.sheet(_id, widget.saturday);
+    _next = _nextOpen();
+  }
+
+  static List<DateTime> get _week {
+    final today = DateUtils.dateOnly(DateTime.now());
+    return [for (var i = 0; i < 7; i++) today.add(Duration(days: i))];
+  }
+
+  /// The first open time on each of the next days that have one, up to three.
+  Future<List<(DateTime, String)>> _nextOpen() async {
+    final days = _week;
+    return _firstTimes(days, await Future.wait(days.map((d) => widget.sheet(_id, d).catchError((_) => <_Slot>[]))));
+  }
+
+  /// The same, from tee sheets already in; null until all of them are.
+  List<(DateTime, String)>? _nextOpenNow() {
+    final days = _week;
+    final sheets = [for (final d in days) widget.peek(_id, d)];
+    return sheets.any((s) => s == null) ? null : _firstTimes(days, sheets.cast<List<_Slot>>());
+  }
+
+  static List<(DateTime, String)> _firstTimes(List<DateTime> days, List<List<_Slot>> sheets) {
+    final out = <(DateTime, String)>[];
+    for (var i = 0; i < days.length && out.length < 3; i++) {
+      final first = sheets[i].where((s) => !s.full).firstOrNull;
+      if (first != null) out.add((days[i], first.time));
+    }
+    return out;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Ob.bg,
-      body: DefaultTextStyle(
-        style: Ob.textBase,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: Column(children: [
-              const Spacer(),
-              SizedBox(
-                width: 220,
-                height: 200,
-                child: Stack(alignment: Alignment.center, children: [
-                  Container(width: 140, height: 140, decoration: const BoxDecoration(color: Ob.roleFill, shape: BoxShape.circle)),
-                  Image.asset(ObBot.ball.happy, width: 160, height: 160),
+    final c = widget.course;
+    final meta = [
+      if ((c['location']?.toString() ?? '').isNotEmpty) c['location'].toString(),
+      if (c['par18'] != null) 'Par ${c['par18']}',
+      if (widget.selected) 'Selected',
+    ].join(' · ');
+    final isToday = DateUtils.isSameDay(widget.saturday, DateTime.now());
+
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      child: FoPress(
+        onTap: widget.onSelect,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Ob.cardFill,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: widget.selected ? Fo.green : Colors.transparent, width: 2),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              FoCrest(c['name'].toString(), size: 44, radius: 11),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(c['name'].toString(), style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
+                  const SizedBox(height: 1),
+                  Text(meta, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
                 ]),
               ),
-              Text('YOU\'RE BOOKED', style: Ob.eyebrow()),
-              const SizedBox(height: 8),
-              Text(when, textAlign: TextAlign.center, style: Ob.display(38, height: 1.05)),
-              const SizedBox(height: 10),
-              Text('$course, 1st tee. ${who == 'Just you' ? '' : 'We\'ve told the others.'}', textAlign: TextAlign.center, style: Ob.body(15, height: 1.5, color: Ob.creamA(.7))),
-              const Spacer(),
-              Row(children: [
-                Expanded(
-                  child: ObButton(
-                    tone: ObButtonTone.dark,
-                    onPressed: () => Add2Calendar.addEvent2Cal(Event(title: 'Golf at $course', location: course, startDate: start, endDate: start.add(const Duration(hours: 4, minutes: 30)))),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(LucideIcons.calendarPlus, size: 18, color: Ob.cream),
-                      const SizedBox(width: 6),
-                      Flexible(child: Text('Add to calendar', maxLines: 1, overflow: TextOverflow.ellipsis, style: Ob.label(15, weight: FontWeight.w800))),
+              if (widget.selected) Icon(LucideIcons.circleCheck, size: 22, color: Fo.green),
+            ]),
+            FutureBuilder<List<_Slot>>(
+              future: _sat,
+              initialData: widget.peek(_id, widget.saturday),
+              builder: (context, snap) {
+                final slots = (snap.data ?? const <_Slot>[]).where((s) => !s.blocked).toList();
+                if (slots.isEmpty) return const SizedBox.shrink();
+                // Places per time: the most any time still has, at least four.
+                final cap = slots.map((s) => s.open).fold<int>(4, (a, b) => b > a ? b : a);
+                final booked = slots.fold<int>(0, (a, s) => a + (cap - s.open.clamp(0, cap)));
+                final pct = (booked * 100 / (cap * slots.length)).round();
+                final busy = pct >= 75;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Semantics(
+                    label: '${isToday ? 'Today' : 'This Saturday'} is $pct% booked',
+                    excludeSemantics: true,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Row(children: [
+                        Expanded(child: Text(isToday ? 'Today' : 'This Saturday', style: Fo.t(13, color: Fo.sec, height: 18 / 13))),
+                        Text('$pct% full', style: Fo.t(13, weight: FontWeight.w600, color: busy ? Ob.warn : Fo.sec, height: 18 / 13)),
+                      ]),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: SizedBox(
+                          height: 4,
+                          child: Stack(children: [
+                            Positioned.fill(child: ColoredBox(color: Fo.fill)),
+                            FractionallySizedBox(widthFactor: pct / 100, heightFactor: 1, child: ColoredBox(color: busy ? Ob.warn : Fo.green)),
+                          ]),
+                        ),
+                      ),
                     ]),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ObButton(
-                    onPressed: () => context.pushReplacement('/tee-times'),
-                    child: Text('My tee times', style: Ob.label(16, weight: FontWeight.w800)),
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 16),
-            ]),
-          ),
+                );
+              },
+            ),
+            FutureBuilder<List<(DateTime, String)>>(
+              future: _next,
+              initialData: _nextOpenNow(),
+              builder: (context, snap) {
+                final picks = snap.data ?? const [];
+                if (picks.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text('Next open times · tap one to skip ahead', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      for (var i = 0; i < 3; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(child: i < picks.length ? _pick(picks[i]) : const SizedBox.shrink()),
+                      ],
+                    ]),
+                  ]),
+                );
+              },
+            ),
+          ]),
         ),
       ),
     );
   }
+
+  Widget _pick((DateTime, String) p) {
+    final day = _CasualBookingScreenState._dayShort(p.$1);
+    return Semantics(
+      button: true,
+      label: 'Book ${DateFormat('EEEE d MMMM').format(p.$1)} at ${p.$2}',
+      excludeSemantics: true,
+      child: FoPress(
+        onTap: () => widget.onPick(p.$1, p.$2),
+        child: Container(
+          height: 52,
+          decoration: BoxDecoration(color: Fo.tint, borderRadius: BorderRadius.circular(14)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(day, style: Fo.t(12, weight: FontWeight.w600, color: Fo.green.withValues(alpha: .85), height: 16 / 12)),
+            Text(p.$2, style: Fo.t(17, weight: FontWeight.w700, color: Fo.green, height: 22 / 17)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A club in the list, with when Saturday's first open time is.
+class _ClubRow extends StatefulWidget {
+  const _ClubRow({required this.course, required this.first, required this.last, required this.selected, required this.saturday, required this.sheet, required this.peek, required this.onTap});
+  final Map<String, dynamic> course;
+  final bool first, last, selected;
+  final DateTime saturday;
+  final Future<List<_Slot>> Function(String courseId, DateTime day) sheet;
+  final List<_Slot>? Function(String courseId, DateTime day) peek;
+  final VoidCallback onTap;
+
+  @override
+  State<_ClubRow> createState() => _ClubRowState();
+}
+
+class _ClubRowState extends State<_ClubRow> {
+  // Asked for once the row is first laid out, so a long list loads as it scrolls.
+  late final Future<List<_Slot>> _sat = widget.sheet(widget.course['id'].toString(), widget.saturday);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.course;
+    final place = c['location']?.toString() ?? '';
+    final day = _CasualBookingScreenState._dayShort(widget.saturday);
+    final radius = BorderRadius.vertical(top: Radius.circular(widget.first ? 22 : 0), bottom: Radius.circular(widget.last ? 22 : 0));
+
+    return FutureBuilder<List<_Slot>>(
+      future: _sat,
+      initialData: widget.peek(widget.course['id'].toString(), widget.saturday),
+      builder: (context, snap) {
+        String? when;
+        if (snap.hasData) {
+          final first = snap.data!.where((s) => !s.full).firstOrNull;
+          when = first != null ? 'Open $day from ${first.time}' : (snap.data!.isEmpty ? null : '$day fully booked');
+        }
+        final sub = [if (place.isNotEmpty) place, ?when].join(' · ');
+        return Semantics(
+          button: true,
+          selected: widget.selected,
+          label: [c['name'].toString(), if (sub.isNotEmpty) sub].join(', '),
+          excludeSemantics: true,
+          child: ClipRRect(
+            borderRadius: radius,
+            child: Material(
+              color: Ob.cardFill,
+              child: InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  widget.onTap();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 16),
+                  child: Row(children: [
+                    FoCrest(c['name'].toString()),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 62),
+                        padding: const EdgeInsets.only(right: 16),
+                        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: widget.last ? Colors.transparent : Fo.sep))),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                              Text(c['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(17, height: 22 / 17)),
+                              if (sub.isNotEmpty) ...[
+                                const SizedBox(height: 1),
+                                Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                              ],
+                            ]),
+                          ),
+                          const SizedBox(width: 8),
+                          widget.selected ? Icon(LucideIcons.check, size: 18, color: Fo.green) : Icon(LucideIcons.chevronRight, size: 18, color: Fo.chev),
+                        ]),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A round photo, or initials on the soft green when there's none.
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.name, this.url, required this.size});
+  final String name;
+  final String? url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    if (url != null && url!.isNotEmpty) return ProfileImage(url: url, name: name, size: size, isCircle: true);
+    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final ini = parts.isEmpty ? '?' : (parts.length == 1 ? parts.first[0] : '${parts.first[0]}${parts.last[0]}').toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: Fo.tint, shape: BoxShape.circle),
+      child: Text(ini, style: Fo.t(size >= 50 ? 19 : 14, weight: size >= 50 ? FontWeight.w700 : FontWeight.w600, color: Fo.green)),
+    );
+  }
+}
+
+class _DashedCircle extends CustomPainter {
+  _DashedCircle(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final path = Path()..addOval(Rect.fromLTWH(.75, .75, size.width - 1.5, size.height - 1.5));
+    for (final m in path.computeMetrics()) {
+      for (double d = 0; d < m.length; d += 7) {
+        canvas.drawPath(m.extractPath(d, (d + 4).clamp(0, m.length)), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedCircle old) => old.color != color;
 }

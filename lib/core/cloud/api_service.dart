@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/profile_completeness.dart';
+import '../config/app_config.dart';
 
 final apiServiceProvider = Provider((ref) => ApiService());
 
@@ -40,6 +41,7 @@ class ApiService {
     bool? profileComplete,
     double? anchorIndex,
   }) async {
+    if (AppConfig.demoMode) return; // demo data stays on the phone
     try {
       final cleanRole = role.trim().toLowerCase();
       final dbRole = (cleanRole == 'club_admin' || cleanRole == 'super_admin') ? cleanRole : cleanRole.toUpperCase();
@@ -107,6 +109,7 @@ class ApiService {
   }
 
   Future<void> incrementViews(String id) async {
+    if (AppConfig.demoMode) return; // don't count demo browsing as real views
     try {
       // First try caddies table
       final caddie = await _client.from('caddies').select('views').eq('id', id).maybeSingle();

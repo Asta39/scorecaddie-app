@@ -44,6 +44,9 @@ class LeaderboardEntry {
   final double score;
   final int roundsPlayed;
   final String? courseId;
+
+  /// Where the golfer's best round in this ranking was played.
+  final String? courseName;
   final DateTime roundDate;
   final String? handicapOrigin;
   final bool isProvisional;
@@ -58,6 +61,7 @@ class LeaderboardEntry {
     required this.score,
     required this.roundsPlayed,
     this.courseId,
+    this.courseName,
     required this.roundDate,
     this.handicapOrigin,
     required this.isProvisional,
@@ -82,6 +86,7 @@ class LeaderboardEntry {
       score: score,
       roundsPlayed: 1,
       courseId: json['courseId'] as String? ?? json['course_id'] as String?,
+      courseName: json['courseName'] as String? ?? json['course_name'] as String?,
       roundDate: DateTime.tryParse(json['playedAt'] as String? ?? json['played_at'] as String? ?? '') ?? DateTime.now(),
       handicapOrigin: user['handicapOrigin'] as String? ?? user['handicap_origin'] as String?,
       isProvisional: user['isProvisional'] as bool? ?? user['is_provisional'] as bool? ?? true,

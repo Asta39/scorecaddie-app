@@ -50,6 +50,13 @@ class HandicapStatus {
       : 0.0;
 }
 
+/// Every index the player has had, oldest first, with the Low Index as WHS
+/// keeps it (see [WHSEngine.indexHistory]).
+List<IndexPoint> handicapHistory(List<Round> newestFirst) => WHSEngine.indexHistory([
+      for (final r in newestFirst.reversed)
+        if (r.useForAnalytics && r.scoreDifferential != null) (r.playedAt, r.scoreDifferential!),
+    ]);
+
 final handicapProvider = StreamProvider<HandicapStatus>((ref) {
   final db = ref.watch(databaseProvider);
   final user = ref.watch(authStateProvider).valueOrNull;
@@ -57,7 +64,6 @@ final handicapProvider = StreamProvider<HandicapStatus>((ref) {
   
   if (user == null) return Stream.value(HandicapStatus());
 
-  final lowIndexAnchor = profile?.anchorIndex;
 
   // Watch all rounds for this user to trigger updates live
   return db.watchAllRounds(user.uid).map((allRounds) {
@@ -70,28 +76,15 @@ final handicapProvider = StreamProvider<HandicapStatus>((ref) {
       final seededHandicap = profile?.handicap;
       return HandicapStatus(
         currentIndex: seededHandicap,
-        lowIndex: lowIndexAnchor ?? seededHandicap,
         roundsNeededForUpdate: 3,
       );
     }
 
-    // 1. Extract valid differentials
-    final allDiffs = rounds
-        .where((r) => r.scoreDifferential != null)
-        .map((r) => r.scoreDifferential!)
-        .toList()
-        .reversed // Oldest to newest
-        .cast<double>()
-        .toList();
-
-    // 2. Calculate Current HI (Applying Caps based on Anchor, with ESR)
-    // Exceptional-score reductions are worked out from the whole history.
-    final currentHI = WHSEngine.calculateHandicapIndex(allDiffs, lowIndex: lowIndexAnchor) ?? profile?.handicap;
-
-    // 3. Low HI Handling
-    // If the newly calculated index is lower than the stored anchor, it potentially becomes the new anchor.
-    // For the UI, we prioritize the profile's anchorIndex.
-    final lowHI = lowIndexAnchor ?? currentHI;
+    // 1–3. Replay every score: the index after each, capped by the Low
+    // Index in force at the time, which only exists from 20 scores on.
+    final history = handicapHistory(rounds);
+    final currentHI = history.isEmpty ? profile?.handicap : history.last.index;
+    final lowHI = history.isEmpty ? null : history.last.low;
 
     // 4. Identify the "Best 8" local rounds
     // We take the last 20, sort them, and pick the top N.
@@ -105,16 +98,9 @@ final handicapProvider = StreamProvider<HandicapStatus>((ref) {
     final numToUse = _getDifferentialsToUse(validLast20.length);
     final bestIds = sorted.take(numToUse).map((r) => r.id).toList().cast<int>();
 
-    // 5. Trend (compared to index 30 days ago)
+    // 5. Trend: the index as it was 30 days ago, from the same replay.
     final thirtyDaysAgo = DateTime.now().subtract(const Duration(days: 30));
-    final oldDiffs = rounds
-        .where((r) => r.playedAt.isBefore(thirtyDaysAgo) && r.scoreDifferential != null)
-        .map((r) => r.scoreDifferential!)
-        .cast<double>()
-        .toList();
-    
-    // For trend, we calculate the HI as it was 30 days ago (no cap applied for trend baseline usually)
-    final oldHI = WHSEngine.calculateHandicapIndex(oldDiffs);
+    final oldHI = history.where((p) => p.at.isBefore(thirtyDaysAgo)).lastOrNull?.index;
 
     // 6. Calculate breakdown stats
     final bestRoundsForSum = validLast20.where((r) => bestIds.contains(r.id)).toList();
@@ -173,22 +159,23 @@ final handicapTrackerProvider = Provider<void>((ref) {
     final profile = ref.read(userProfileProvider).valueOrNull;
     if (profile == null) return;
 
-    final currentAnchor = profile.anchorIndex;
     final calculatedHI = status.currentIndex!;
-    
-    // Check if current handicap or anchor needs update
-    final bool handicapMismatch = profile.handicap != calculatedHI;
-    final bool newAnchorFound = (currentAnchor == null || calculatedHI < currentAnchor);
+    // The Low Index comes from the replay (none before 20 scores); keep the
+    // stored one in step with it, including clearing a wrong early one.
+    final low = status.lowIndex;
 
-    if (handicapMismatch || newAnchorFound) {
-      debugPrint('WHS: Updating Handicap Index to $calculatedHI ${newAnchorFound ? '(New Low/Anchor)' : ''}');
+    final bool handicapMismatch = profile.handicap != calculatedHI;
+    final bool lowMismatch = profile.anchorIndex != low;
+
+    if (handicapMismatch || lowMismatch) {
+      debugPrint('WHS: Updating Handicap Index to $calculatedHI, low ${low ?? 'not set yet'}');
       
       final profileService = ref.read(profileServiceProvider);
       profileService.updateProfile(
         profile.uid!, 
         UserProfilesCompanion(
           handicap: drift.Value(calculatedHI),
-          anchorIndex: drift.Value(newAnchorFound ? calculatedHI : currentAnchor),
+          anchorIndex: drift.Value(low),
           updatedAt: drift.Value(DateTime.now()),
         ),
       );
@@ -208,3 +195,18 @@ int _getDifferentialsToUse(int count) {
   if (count == 19) return 7;
   return 8; 
 }
+
+/// The Handicap Index after each of the last 18 rounds, oldest first, worked
+/// out the same way as [handicapProvider] so the last point matches it.
+/// Empty until there are enough rounds for an index.
+final handicapTrendProvider = StreamProvider<List<double>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final user = ref.watch(authStateProvider).valueOrNull;
+  if (user == null) return Stream.value(const []);
+
+  return db.watchAllRounds(user.uid).map((all) {
+    final history = handicapHistory(all);
+    final from = history.length > 18 ? history.length - 18 : 0;
+    return [for (final p in history.sublist(from)) p.index];
+  });
+});

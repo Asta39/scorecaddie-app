@@ -1,195 +1,142 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../core/theme/app_theme.dart';
+import 'package:flutter/semantics.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../screens/onboarding/ob_style.dart';
+import 'folio/folio.dart';
 
-/// A top-screen notification overlay that replaces bottom SnackBars.
-/// Usage:
-///   TopNotification.showSuccess(context, 'Profile saved!');
-///   TopNotification.showError(context, 'Something went wrong');
+/// A short message that drops in at the top of the screen and goes by itself.
+///   TopNotification.showSuccess(context, 'Request sent to David');
+///   TopNotification.showError(context, 'Couldn’t send the request.');
 class TopNotification {
-  static OverlayEntry? _currentEntry;
-  static Timer? _dismissTimer;
+  static OverlayEntry? _current;
 
-  /// Show a success notification (emerald green)
-  static void showSuccess(BuildContext context, String message) {
-    _show(context, message: message, isError: false);
-  }
+  static void showSuccess(BuildContext context, String message) => _show(context, message, error: false);
 
-  /// Show an error notification (red)
-  static void showError(BuildContext context, String message) {
-    _show(context, message: message, isError: true);
-  }
+  static void showError(BuildContext context, String message) => _show(context, message, error: true);
 
-  static void _show(BuildContext context, {required String message, required bool isError}) {
-    // Dismiss any existing notification immediately
-    _dismiss();
-
-    final overlay = Overlay.of(context);
-
-    _currentEntry = OverlayEntry(
-      builder: (context) => _TopNotificationWidget(
+  static void _show(BuildContext context, String message, {required bool error}) {
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+    _remove();
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _Toast(
         message: message,
-        isError: isError,
-        onDismiss: _dismiss,
+        error: error,
+        onGone: () {
+          if (_current == entry) _remove();
+        },
       ),
     );
-
-    overlay.insert(_currentEntry!);
-
-    // Auto-dismiss after 3 seconds
-    _dismissTimer = Timer(const Duration(seconds: 3), _dismiss);
+    _current = entry;
+    overlay.insert(entry);
+    SemanticsService.sendAnnouncement(View.of(context), message, Directionality.maybeOf(context) ?? TextDirection.ltr);
   }
 
-  static void _dismiss() {
-    _dismissTimer?.cancel();
-    _dismissTimer = null;
-    _currentEntry?.remove();
-    _currentEntry = null;
+  static void _remove() {
+    _current?.remove();
+    _current = null;
   }
 }
 
-class _TopNotificationWidget extends StatefulWidget {
+class _Toast extends StatefulWidget {
+  const _Toast({required this.message, required this.error, required this.onGone});
   final String message;
-  final bool isError;
-  final VoidCallback onDismiss;
-
-  const _TopNotificationWidget({
-    required this.message,
-    required this.isError,
-    required this.onDismiss,
-  });
+  final bool error;
+  final VoidCallback onGone;
 
   @override
-  State<_TopNotificationWidget> createState() => _TopNotificationWidgetState();
+  State<_Toast> createState() => _ToastState();
 }
 
-class _TopNotificationWidgetState extends State<_TopNotificationWidget>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<Offset> _slideAnimation;
-  late Animation<double> _fadeAnimation;
+class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 420), reverseDuration: const Duration(milliseconds: 220));
+  Timer? _timer;
+  bool _leaving = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 350),
-      reverseDuration: const Duration(milliseconds: 250),
-      vsync: this,
-    );
+    _c.forward();
+    // Errors stay a little longer: they usually ask you to do something.
+    _timer = Timer(Duration(milliseconds: widget.error ? 4000 : 2600), _leave);
+  }
 
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(0, -1),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
-
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
-    );
-
-    _controller.forward();
-
-    // Start dismiss animation before auto-dismiss
-    Future.delayed(const Duration(milliseconds: 2600), () {
-      if (mounted) {
-        _controller.reverse().then((_) {
-          if (mounted) widget.onDismiss();
-        });
-      }
-    });
+  Future<void> _leave() async {
+    if (_leaving || !mounted) return;
+    _leaving = true;
+    _timer?.cancel();
+    await _c.reverse();
+    if (mounted) widget.onGone();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _timer?.cancel();
+    _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final topPadding = MediaQuery.of(context).padding.top;
+    final mq = MediaQuery.of(context);
+    final still = mq.disableAnimations;
+    final accent = widget.error ? Fo.destructive : Fo.green;
+    final toast = Container(
+      constraints: BoxConstraints(minHeight: 48, maxWidth: (mq.size.width - 32).clamp(0, 480)),
+      padding: const EdgeInsets.fromLTRB(10, 10, 18, 10),
+      decoration: BoxDecoration(
+        color: Ob.cardFill,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Fo.sep, width: .5),
+        boxShadow: const [
+          BoxShadow(color: Color(0x24000000), blurRadius: 24, offset: Offset(0, 10)),
+          BoxShadow(color: Color(0x0F000000), blurRadius: 4, offset: Offset(0, 1)),
+        ],
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+          child: Icon(widget.error ? LucideIcons.x : LucideIcons.check, size: 16, color: Colors.white),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(widget.message, maxLines: 3, overflow: TextOverflow.ellipsis, style: Fo.t(15, weight: FontWeight.w600, height: 20 / 15)),
+        ),
+      ]),
+    );
 
     return Positioned(
-      top: topPadding + 8,
+      top: mq.padding.top + 8,
       left: 16,
       right: 16,
-      child: SlideTransition(
-        position: _slideAnimation,
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: GestureDetector(
-            onTap: () {
-              _controller.reverse().then((_) {
-                if (mounted) widget.onDismiss();
-              });
-            },
-            onVerticalDragEnd: (details) {
-              if (details.primaryVelocity != null && details.primaryVelocity! < 0) {
-                _controller.reverse().then((_) {
-                  if (mounted) widget.onDismiss();
-                });
-              }
-            },
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                decoration: BoxDecoration(
-                  color: widget.isError
-                      ? AppColors.doubleBogey.withValues(alpha: 0.95)
-                      : AppColors.emerald700.withValues(alpha: 0.95),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (widget.isError ? AppColors.doubleBogey : AppColors.emerald700)
-                          .withValues(alpha: 0.3),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.1),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        widget.isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        widget.message,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                          height: 1.3,
-                          decoration: TextDecoration.none,
-                        ),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.close_rounded,
-                      color: Colors.white.withValues(alpha: 0.6),
-                      size: 18,
-                    ),
-                  ],
-                ),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, child) {
+            final t = _c.status == AnimationStatus.reverse ? Curves.easeIn.transform(_c.value) : Curves.easeOutBack.transform(_c.value);
+            return Opacity(
+              opacity: _c.value.clamp(0, 1),
+              child: still ? child : Transform.translate(offset: Offset(0, (1 - t) * -24), child: Transform.scale(scale: .94 + .06 * t, child: child)),
+            );
+          },
+          child: Material(
+            type: MaterialType.transparency,
+            child: Semantics(
+              liveRegion: true,
+              button: true,
+              hint: 'Dismiss',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _leave,
+                onVerticalDragEnd: (d) {
+                  if ((d.primaryVelocity ?? 0) < 0) _leave();
+                },
+                child: toast,
               ),
             ),
           ),

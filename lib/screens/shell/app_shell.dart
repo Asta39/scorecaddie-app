@@ -358,8 +358,10 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       value: Ob.overlay,
       child: Scaffold(
         backgroundColor: Ob.bg,
+        // Every player tab draws its photo under the status bar, so the shell
+        // leaves the top inset to each tab (see tabScreens below).
         body: SafeArea(
-          top: true,
+          top: false,
           bottom: false,
           child: Stack(
             children: [
@@ -375,9 +377,17 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                       context.go(tabs[index].$1);
                     }
                   },
-                  children: tabScreens.map((screen) => _KeepAliveWrapper(child: screen)).toList(),
+                  children: [
+                    for (var i = 0; i < tabScreens.length; i++)
+                      _KeepAliveWrapper(
+                        child: role != 'coach' ? tabScreens[i] : SafeArea(bottom: false, child: tabScreens[i]),
+                      ),
+                  ],
                 ),
               ),
+              // The keyboard covers the tab bar, as on iOS, instead of
+              // pushing it up over what you're typing into.
+              if (MediaQuery.viewInsetsOf(context).bottom == 0)
               Positioned(
                 left: 14,
                 right: 14,

@@ -6,6 +6,9 @@ import '../core/models/booking_model.dart';
 import 'auth_providers.dart';
 import '../core/utils/poll_stream.dart';
 import 'database_providers.dart';
+import '../core/config/app_config.dart';
+import '../core/demo/demo_coaching.dart';
+import '../core/demo/demo_club.dart';
 
 final caddieServiceProvider = Provider<CaddieService>((ref) {
   return CaddieService();
@@ -20,6 +23,7 @@ final caddieAllBookingsProvider = StreamProvider<List<BookingModel>>((ref) {
 });
 
 final allProvidersProvider = StreamProvider<List<db.Provider>>((ref) {
+  if (AppConfig.demoMode) return Stream.value(DemoClub.pros);
   final supabase = ref.watch(supabaseClientProvider);
   
   final usersStream = pollStream(() async => List<Map<String, dynamic>>.from(
@@ -136,6 +140,7 @@ final allProvidersProvider = StreamProvider<List<db.Provider>>((ref) {
 });
 
 final specificProviderProvider = StreamProvider.family<db.Provider?, String>((ref, userId) {
+  if (AppConfig.demoMode && userId.startsWith('demo-pro-')) return Stream.value(DemoClub.pros.where((p) => p.userId == userId).firstOrNull);
   final supabase = ref.watch(supabaseClientProvider);
   
   final userStream = Stream.fromFuture(
@@ -328,7 +333,16 @@ final providerInteractionsProvider = StreamProvider<List<db.Interaction>>((ref) 
       });
 });
 
+/// Demo builds: reviews written in the app for demo pros, kept on the phone.
+final demoReviewsProvider = StateProvider<Map<String, List<db.Review>>>((ref) => const {});
+
 final providerReviewsProvider = StreamProvider.family<List<db.Review>, String>((ref, providerId) {
+  // Demo coach: made-up reviews, held on the phone.
+  if (AppConfig.demoCoach) return Stream.value(DemoCoachingService.reviews(providerId));
+  if (AppConfig.demoMode && providerId.startsWith('demo-pro-')) {
+    final mine = ref.watch(demoReviewsProvider)[providerId] ?? const <db.Review>[];
+    return Stream.value([...mine, if (providerId == 'demo-pro-amani') ...DemoCoachingService.reviews(providerId)]);
+  }
   return ref.watch(supabaseClientProvider)
       .from('Review')
       .stream(primaryKey: ['id'])
@@ -351,6 +365,8 @@ final providerReviewsProvider = StreamProvider.family<List<db.Review>, String>((
 final currentProviderProvider = StreamProvider<db.Provider?>((ref) {
   final user = ref.watch(authStateProvider).valueOrNull;
   if (user == null) return Stream.value(null);
-  
+  // Demo coach: the profile a finished coach onboarding would leave.
+  if (AppConfig.demoCoach) return Stream.value(DemoCoachingService.provider(user.id));
+
   return ref.watch(specificProviderProvider(user.id).stream);
 });

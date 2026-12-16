@@ -180,7 +180,7 @@ class ObCrest extends StatelessWidget {
       height: size,
       padding: EdgeInsets.all(size * .07),
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: const Color(0xFFF2F2F7), borderRadius: BorderRadius.circular(radius), border: Border.all(color: Ob.hairline, width: .5)),
+      decoration: BoxDecoration(color: Ob.bg, borderRadius: BorderRadius.circular(radius), border: Border.all(color: Ob.hairline, width: .5)),
       child: img,
     );
   }
@@ -312,7 +312,7 @@ class ObGooSegmented<T> extends StatelessWidget {
     return Container(
       height: h,
       padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: const Color(0x1F767680), borderRadius: BorderRadius.circular(9)),
+      decoration: BoxDecoration(color: const ObColor(Color(0x1F767680), Color(0x3D767680)), borderRadius: BorderRadius.circular(9)),
       child: LayoutBuilder(builder: (context, box) {
         final w = box.maxWidth / n;
         return Stack(children: [
@@ -325,9 +325,9 @@ class ObGooSegmented<T> extends StatelessWidget {
             width: w,
             child: Container(
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: const ObColor(Color(0xFFFFFFFF), Color(0xFF636366)), // iOS segmented thumb
                 borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: const Color(0x0A000000), width: .5),
+                border: Border.all(color: const ObColor(Color(0x0A000000), Color(0x0AFFFFFF)), width: .5),
                 boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 8, offset: Offset(0, 3)), BoxShadow(color: Color(0x0A000000), blurRadius: 1, offset: Offset(0, 1))],
               ),
             ),

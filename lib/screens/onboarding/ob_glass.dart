@@ -39,8 +39,8 @@ class ObGlass extends StatelessWidget {
   final double blur;
   final double saturation;
 
-  static const _tintClear = Color(0x40FFFFFF); // light glass
-  static const _tintFrosted = Color(0xB8F9F9F9); // ~72% white, keeps labels at 4.5:1
+  static const _tintClear = ObColor(Color(0x40FFFFFF), Color(0x401C1C1E)); // clear glass
+  static const _tintFrosted = ObColor(Color(0xB8F9F9F9), Color(0xB81C1C1E)); // ~72% cell colour, keeps labels at 4.5:1
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +108,7 @@ class _GlassRim extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6
-        ..color = Colors.white.withValues(alpha: .05)
+        ..color = Colors.white.withValues(alpha: ObAppearance.isDark ? .03 : .05)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
     );
     // Light catches the top-left edge, less so the bottom-right.
@@ -120,7 +120,9 @@ class _GlassRim extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Colors.white.withValues(alpha: .95), Colors.white.withValues(alpha: .3), Colors.white.withValues(alpha: .6)],
+          colors: ObAppearance.isDark
+              ? [Colors.white.withValues(alpha: .28), Colors.white.withValues(alpha: .06), Colors.white.withValues(alpha: .14)]
+              : [Colors.white.withValues(alpha: .95), Colors.white.withValues(alpha: .3), Colors.white.withValues(alpha: .6)],
           stops: const [0, .5, 1],
         ).createShader(rect),
     );
@@ -130,7 +132,7 @@ class _GlassRim extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = .5
-        ..color = Colors.black.withValues(alpha: .06),
+        ..color = ObAppearance.isDark ? Colors.white.withValues(alpha: .08) : Colors.black.withValues(alpha: .06),
     );
     canvas.restore();
   }
@@ -182,7 +184,7 @@ class ObGlassDock extends StatelessWidget {
                 top: 0,
                 bottom: 0,
                 width: w,
-                child: const ObGlass(frosted: false, shadow: false, tint: Color(0xD9FFFFFF), child: SizedBox.expand()),
+                child: const ObGlass(frosted: false, shadow: false, tint: ObColor(Color(0xD9FFFFFF), Color(0xD93A3A3C)), child: SizedBox.expand()),
               ),
               Row(children: [
                 for (var i = 0; i < n; i++)

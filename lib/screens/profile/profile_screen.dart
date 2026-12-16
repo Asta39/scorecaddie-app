@@ -21,10 +21,10 @@ import 'dart:convert';
 import '../../widgets/profile_image.dart';
 import '../../widgets/top_notification.dart';
 import '../../widgets/coaching_panel.dart';
+import '../../widgets/folio/folio.dart';
 import '../../widgets/loading_spinner.dart';
 import '../onboarding/ob_app.dart';
 import '../onboarding/ob_style.dart';
-import '../onboarding/ob_widgets.dart';
 import '../social/friend_code.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -668,77 +668,256 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   // ── Player profile (dark goo design) ──────────────────────────────────────
 
+  /// Player · You, as on the design canvas: a golf bag photo behind the
+  /// profile, then colour-coded cards for the numbers, achievements, your
+  /// game and coaching. Draws under the status bar (see the shell).
   Widget _buildDarkPlayer(BuildContext context, UserProfile? profile, AdvancedStats? stats) {
     final hs = ref.watch(handicapProvider).valueOrNull;
     final index = hs?.currentIndex ?? profile?.handicap;
+    final low = hs?.lowIndex;
     final earned = _parseBadges(profile?.badgesJson);
     final all = Achievement.allAchievements;
+    final homeClub = ref.watch(homeClubNameProvider);
+    final rounds = ref.watch(roundsProvider).valueOrNull ?? const <db.Round>[];
+    final streak = ref.watch(streakProvider).valueOrNull;
+    final bag = ref.watch(clubsProvider).valueOrNull?.length;
+    final friends = ref.watch(friendsProvider).valueOrNull?.length;
+    final requests = ref.watch(friendRequestsProvider).valueOrNull?.length ?? 0;
+    final now = DateTime.now();
 
-    return Scaffold(
-      backgroundColor: Ob.bg,
-      body: AnnotatedRegion(
-        value: Ob.overlay,
-        child: DefaultTextStyle(
-          style: Ob.textBase,
-          child: ListView(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 120),
-            children: [
-              ObTabHeader('You', actions: [
-                ObIconButton(icon: LucideIcons.qrCode, label: 'My friend code', onPressed: () => showMyFriendCode(context, ref)),
-                ObIconButton(icon: LucideIcons.settings, label: 'Settings', onPressed: () => context.push('/profile/settings')),
-              ]).rise(),
-              const SizedBox(height: 14),
-              Row(children: [
-                Semantics(
-                  button: true,
-                  label: 'Change photo',
-                  child: GestureDetector(
-                    onTap: _pickImage,
-                    child: ProfileImage(url: _imageFile?.path ?? profile?.avatarUrl, name: profile?.name, size: 64, isCircle: true),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(profile?.name ?? 'Golfer', maxLines: 1, overflow: TextOverflow.ellipsis, style: Ob.display(22, height: 1.15)),
-                    const SizedBox(height: 2),
-                    Text(
-                      [if (index != null) 'HI ${index.toStringAsFixed(1)}', ref.watch(homeClubNameProvider) ?? 'No home club yet'].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Ob.body(15, color: Ob.creamA(.6)),
-                    ),
-                  ]),
-                ),
-              ]),
-              const SizedBox(height: 22),
-              ObGroup(inset: 60, children: [
-                ObRow('Handicap record', subtitle: hs == null ? 'Appears after 3 rounds' : 'How your ${index?.toStringAsFixed(1) ?? ''} is worked out', leading: const ObRowIcon(LucideIcons.chartLine, Color(0xFF34C759)), onTap: hs == null ? null : () => _showWHSAuditSheet(context, hs)),
-                ObRow('My bag', subtitle: 'Clubs, distances and accessories', leading: const ObRowIcon(LucideIcons.briefcase, Color(0xFF0A84FF)), onTap: () => context.push('/profile/bag')),
-                ObRow('Friends', subtitle: 'Add by code or QR', leading: const ObRowIcon(LucideIcons.users, Color(0xFF5E5CE6)), onTap: () => context.push('/profile/friends')),
-                ObRow('Achievements', value: '${earned.length} of ${all.length}', leading: const ObRowIcon(LucideIcons.award, Color(0xFFFF9F0A)), onTap: () => context.push('/achievements')),
-                ObRow('Round history', value: '${stats?.roundsPlayed ?? 0}', leading: const ObRowIcon(LucideIcons.history, Color(0xFF8E8E93)), onTap: () => context.push('/rounds-history')),
-              ]),
-              const SizedBox(height: 22),
-              const CoachingPanel(),
-              const SizedBox(height: 22),
-              ObGroup(inset: 60, children: [
-                ObRow('Home club', value: ref.watch(homeClubNameProvider) ?? 'Not set', leading: const ObRowIcon(LucideIcons.mapPin, Color(0xFF30B0C7)), onTap: _showCoursePicker),
-                ObRow('Settings', leading: const ObRowIcon(LucideIcons.settings, Color(0xFF8E8E93)), onTap: () => context.push('/profile/settings')),
-                ObRow('Help', leading: const ObRowIcon(LucideIcons.circleHelp, Color(0xFF0A84FF)), onTap: () => context.push('/help')),
-              ]),
-              const SizedBox(height: 22),
-              ObGroup(children: [
-                ObRow('Sign out', titleColor: const Color(0xFFDC2626), onTap: () async {
-                  await ref.read(supabaseAuthServiceProvider).signOut();
-                  if (context.mounted) context.go('/auth');
-                }),
-              ]),
-            ],
+    String monthOrYear(DateTime d) => d.year == now.year ? DateFormat('MMMM').format(d) : DateFormat('MMM y').format(d);
+
+    // ── on the photo ──
+    final name = (profile?.name ?? 'Golfer').trim();
+    final initials = name.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(2).map((w) => w[0].toUpperCase()).join();
+    final avatarUrl = _imageFile?.path ?? profile?.avatarUrl;
+    final avatar = Semantics(
+      button: true,
+      label: 'Profile photo. Change photo',
+      child: GestureDetector(
+        onTap: _pickImage,
+        child: Container(
+          width: 84,
+          height: 84,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 20, offset: Offset(0, 6))],
           ),
+          alignment: Alignment.center,
+          child: avatarUrl == null || avatarUrl.isEmpty
+              ? Text(initials.isEmpty ? 'G' : initials, style: Fo.t(32, weight: FontWeight.w700, color: const Color(0xFF2E7D1F)))
+              : ProfileImage(url: avatarUrl, name: name, size: 84, isCircle: true),
         ),
       ),
+    );
+    final tees = (profile?.preferredTees ?? '').trim();
+    final hero = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      FoPhotoTitle('You', actions: [
+        FoGlassButton(icon: LucideIcons.qrCode, label: 'My friend code', onTap: () => showMyFriendCode(context, ref)),
+        FoGlassButton(icon: LucideIcons.settings, label: 'Settings', onTap: () => context.push('/profile/settings')),
+      ]),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 26, 4, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          avatar,
+          const SizedBox(height: 18),
+          Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Fo.t(30, weight: FontWeight.w700, color: Colors.white, height: 36 / 30, spacing: -0.4, shadows: Fo.photoShadow)),
+          const SizedBox(height: 2),
+          Text(
+            [homeClub ?? 'No home club yet', if (profile != null) 'Joined ${DateFormat('MMMM y').format(profile.createdAt)}'].join(' · '),
+            style: Fo.t(15, color: Fo.onPhotoA(.92), height: 20 / 15, shadows: Fo.photoShadow),
+          ),
+          if (index != null || tees.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (index != null) FoGlassTag('HC ${index.toStringAsFixed(1)}'),
+              if (tees.isNotEmpty) FoGlassTag('${tees[0].toUpperCase()}${tees.substring(1)} tees'),
+            ]),
+          ],
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(
+              child: FoPill(label: 'Edit profile', background: Colors.white, foreground: const Color(0xFF245F1D), onTap: () => context.push('/profile/edit')),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FoPill(
+                label: 'Member card',
+                icon: LucideIcons.idCard,
+                background: Colors.white.withValues(alpha: .22),
+                foreground: Colors.white,
+                blur: true,
+                onTap: () => context.push('/profile/clubs'),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+    ]);
+
+    // ── numbers ──
+    final last = hs?.lastIndex;
+    final delta = index != null && last != null ? index - last : null;
+    final monthAgo = now.subtract(const Duration(days: 30));
+    final hcNote = delta == null || delta.abs() < 0.05
+        ? (index == null ? 'After 3 rounds' : 'WHS index')
+        : '${delta < 0 ? '▼' : '▲'} ${delta.abs().toStringAsFixed(1)} since ${DateFormat('MMM').format(monthAgo)}';
+    final streakNote = switch (streak?.status) {
+      StreakStatus.safe => 'Played this week',
+      StreakStatus.active || StreakStatus.atRisk => 'Play by Sunday',
+      _ => 'Play once a week',
+    };
+
+    // ── achievements ──
+    final earnedList = all.where((a) => earned.contains(a.id)).toList();
+    final latestId = earned.isEmpty ? null : earned.last;
+    final latest = latestId == null ? null : all.where((a) => a.id == latestId).firstOrNull;
+    final points = earnedList.fold<int>(0, (s, a) => s + a.points);
+    final achievements = FoSection(
+      title: 'Achievements',
+      tone: FoTone.violet,
+      icon: LucideIcons.award,
+      link: 'See all',
+      onLink: () => context.push('/achievements'),
+      child: FoGradCard(
+        tone: FoTone.violet,
+        onTap: () => context.push('/achievements'),
+        label: latest == null
+            ? 'Achievements, none unlocked yet'
+            : 'Achievements. Latest: ${latest.title}. ${earnedList.length} of ${all.length} unlocked, $points points',
+        child: ExcludeSemantics(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Container(
+                width: 60,
+                height: 60,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: .22), borderRadius: BorderRadius.circular(16)),
+                child: Image.asset(
+                  latest?.avatarAsset ?? all.first.lockedAvatarAsset,
+                  errorBuilder: (_, _, _) => Icon(latest?.icon ?? LucideIcons.award, color: Colors.white, size: 28),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(latest == null ? 'Your first badge' : 'Latest', style: Fo.t(15, weight: FontWeight.w600, color: Fo.onPhotoA(.88), height: 20 / 15)),
+                  Text(latest?.title ?? 'Nothing unlocked yet', style: Fo.t(22, weight: FontWeight.w700, color: Colors.white, height: 28 / 22)),
+                  Text(latest?.description ?? 'Finish a round to start earning badges', maxLines: 2, overflow: TextOverflow.ellipsis, style: Fo.t(13, color: Fo.onPhotoA(.88), height: 17 / 13)),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(child: Text('${earnedList.length} of ${all.length} unlocked', style: Fo.t(13, weight: FontWeight.w600, color: Fo.onPhotoA(.92)))),
+              Text('$points points', style: Fo.t(13, weight: FontWeight.w600, color: Fo.onPhotoA(.92))),
+            ]),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: all.isEmpty ? 0 : earnedList.length / all.length,
+                minHeight: 8,
+                backgroundColor: Colors.white.withValues(alpha: .3),
+                valueColor: const AlwaysStoppedAnimation(Colors.white),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+
+    // ── your game ──
+    final atLow = index != null && low != null && index <= low + 0.05;
+    final game = FoSection(
+      title: 'Your game',
+      tone: FoTone.green,
+      icon: LucideIcons.flag,
+      child: Column(children: [
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: FoTileCard(
+                tone: FoTone.green,
+                icon: LucideIcons.chartLine,
+                title: 'Handicap record',
+                value: index?.toStringAsFixed(1) ?? '—',
+                note: index == null ? 'after 3 rounds' : (atLow ? 'lowest yet' : (low == null ? 'WHS' : 'low ${low.toStringAsFixed(1)}')),
+                onTap: () => context.push('/profile/handicap'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FoTileCard(
+                tone: FoTone.blue,
+                icon: LucideIcons.briefcase,
+                title: 'My bag',
+                value: bag == null ? '—' : '$bag',
+                note: 'of 14 clubs',
+                onTap: () => context.push('/profile/bag'),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: FoTileCard(
+                tone: FoTone.orange,
+                icon: LucideIcons.history,
+                title: 'Round history',
+                value: '${rounds.length}',
+                note: rounds.length == 1 ? 'round played' : 'rounds played',
+                onTap: () => context.push('/rounds-history'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FoTileCard(
+                tone: FoTone.indigo,
+                icon: LucideIcons.users,
+                title: 'Friends',
+                value: friends == null ? '—' : '$friends',
+                note: requests > 0 ? '$requests new ${requests == 1 ? 'request' : 'requests'}' : 'add by code',
+                onTap: () => context.push('/profile/friends'),
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    );
+
+    return FoPhotoPage(
+      banner: 'assets/images/you-banner.webp',
+      tail: 110,
+      gap: 92,
+      hero: hero,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            FoStats([
+              FoStat('Handicap', index?.toStringAsFixed(1) ?? '—', hcNote, Fo.green),
+              FoStat('Rounds', '${rounds.length}', rounds.isEmpty ? 'None yet' : 'Since ${monthOrYear(rounds.last.playedAt)}', Fo.blue),
+              FoStat('Streak', '${streak?.count ?? 0}', streakNote, Fo.orange, unit: 'wk'),
+            ]),
+            const SizedBox(height: 28),
+            achievements,
+            const SizedBox(height: 28),
+            game,
+            const SizedBox(height: 28),
+            const CoachingCard(),
+            const SizedBox(height: 28),
+            FoList([
+              FoRow('Home club', tone: FoTone.teal, icon: LucideIcons.mapPin, leading: homeClub == null ? null : FoCrest(homeClub, size: 30, radius: 7), value: homeClub ?? 'Not set', onTap: _showCoursePicker),
+              FoRow('Settings', tone: FoTone.grey, icon: LucideIcons.settings, onTap: () => context.push('/profile/settings')),
+              FoRow('Help', tone: FoTone.blue, icon: LucideIcons.circleHelp, onTap: () => context.push('/help')),
+            ]),
+          ]),
+        ),
+      ],
     );
   }
 
@@ -846,7 +1025,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget _darkRow(IconData icon, String title, String? sub, VoidCallback onTap, {Color? color}) => ObRow(
         title,
         subtitle: sub,
-        titleColor: color == Ob.warn ? const Color(0xFFDC2626) : null,
+        titleColor: color == Ob.warn ? Ob.destructive : null,
         leading: ObRowIcon(icon, color == Ob.warn ? const Color(0xFFFF3B30) : const Color(0xFF8E8E93)),
         onTap: onTap,
       );
@@ -1079,15 +1258,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
                 child: Column(
                   children: [
-                    Icon(
-                      (handicapStatus?.trend ?? 0.0) <= 0 ? LucideIcons.trendingDown : LucideIcons.trendingUp, 
-                      color: (handicapStatus?.trend ?? 0.0) <= 0 ? AppColors.golfLime : AppColors.doubleBogey, 
-                      size: 28
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      (handicapStatus?.trend ?? 0.0) < 0 ? 'Improving' : 'Stable',
-                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                    // Lower is better for a handicap: a fall shows a green triangle down.
+                    FoTrend(
+                      change: num.parse((handicapStatus?.trend ?? 0.0).toStringAsFixed(1)),
+                      value: (handicapStatus?.trend ?? 0.0).abs().toStringAsFixed(1),
+                      higherIsBetter: false,
+                      fontSize: 17,
+                      semanticLabel: 'Handicap trend ${(handicapStatus?.trend ?? 0.0).toStringAsFixed(1)}',
                     ),
                   ],
                 ),
@@ -1379,20 +1556,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
-  void _showWHSAuditSheet(BuildContext context, HandicapStatus status) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => DraggableScrollableSheet(
-        initialChildSize: 0.9,
-        minChildSize: 0.5,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (_, controller) => _WHSAuditContent(status: status, scrollController: controller),
-      ),
-    );
-  }
+  void _showWHSAuditSheet(BuildContext context, HandicapStatus status) => context.push('/profile/handicap');
+
 }
 
 class _ProfessionalStatItem extends StatelessWidget {
@@ -1496,164 +1661,6 @@ class _CareerStatItem extends StatelessWidget {
       ),
     );
   }
-}
-
-class _WHSAuditContent extends ConsumerWidget {
-  final HandicapStatus status;
-  final ScrollController scrollController;
-
-  const _WHSAuditContent({required this.status, required this.scrollController});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(last20RoundsProvider);
-    final rounds = async.valueOrNull ?? const <RoundWithTee>[];
-    final best = status.bestRoundIds;
-    final bestDiffs = [for (final r in rounds) if (best.contains(r.round.id) && r.round.scoreDifferential != null) r.round.scoreDifferential!];
-    final toBeat = bestDiffs.isEmpty ? null : bestDiffs.reduce((a, b) => a > b ? a : b);
-    final df = DateFormat('d MMM');
-
-    return Container(
-      decoration: const BoxDecoration(color: Ob.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
-      child: DefaultTextStyle(
-        style: Ob.textBase,
-        child: ListView(
-          controller: scrollController,
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
-          children: [
-            Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Ob.creamA(.2), borderRadius: BorderRadius.circular(2)))),
-            const SizedBox(height: 16),
-            Text('How your index works', style: Ob.display(26)),
-            const SizedBox(height: 14),
-            ObHeroCard(
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('HANDICAP INDEX', style: Ob.eyebrow()),
-                    Text(status.currentIndex?.toStringAsFixed(1) ?? '—', style: Ob.display(52, color: Ob.lime, height: 1)),
-                  ]),
-                ),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text('Low, last year', style: Ob.body(11, color: Ob.creamA(.55))),
-                  Text(status.lowIndex?.toStringAsFixed(1) ?? '—', style: Ob.display(24)),
-                ]),
-              ]),
-            ),
-            const SizedBox(height: 12),
-            ObCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                ObEyebrow('Best ${best.length} of your last ${rounds.length}'),
-                const SizedBox(height: 12),
-                if (async.isLoading && rounds.isEmpty)
-                  const Center(child: CupertinoActivityIndicator(color: Ob.lime))
-                else if (rounds.isEmpty)
-                  Text('Finish a round with a marker and its differential lands here.', style: Ob.body(13, color: Ob.creamA(.6)))
-                else
-                  GridView.count(
-                    crossAxisCount: 5,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                    childAspectRatio: 1.25,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    children: [
-                      for (final r in rounds)
-                        Container(
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: best.contains(r.round.id) ? Ob.lime : Ob.creamA(.06),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            r.round.scoreDifferential?.toStringAsFixed(1) ?? '—',
-                            style: Ob.display(15, color: best.contains(r.round.id) ? Ob.ink : Ob.creamA(.55)),
-                          ),
-                        ),
-                    ],
-                  ),
-                if (toBeat != null) ...[
-                  const SizedBox(height: 12),
-                  Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: 'Your index comes from the lime differentials. Beat '),
-                      TextSpan(text: toBeat.toStringAsFixed(1), style: Ob.body(13, weight: FontWeight.w800, color: Ob.lime)),
-                      const TextSpan(text: ' and one of them drops out.'),
-                    ]),
-                    style: Ob.body(13, height: 1.45, color: Ob.creamA(.62)),
-                  ),
-                ],
-              ]),
-            ),
-            if (status.bestSum != null) ...[
-              const SizedBox(height: 12),
-              ObCard(
-                child: Column(children: [
-                  _line('Sum of the best ${best.length}', status.bestSum!.toStringAsFixed(1)),
-                  _line('Average', status.bestAverage!.toStringAsFixed(2)),
-                  if ((status.bestAverageWithMultiplier! - status.bestAverage!).abs() > .01)
-                    _line('Fewer than 20 rounds', (status.bestAverageWithMultiplier! - status.bestAverage!).toStringAsFixed(1)),
-                  _line('Exceptional score or cap?', ((status.currentIndex ?? 0) - status.bestAverageWithMultiplier!).abs() >= .05 ? 'Yes' : 'No'),
-                  const ObHair(),
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    Expanded(child: Text('Handicap index', style: Ob.body(16, weight: FontWeight.w800))),
-                    Text(status.currentIndex?.toStringAsFixed(1) ?? '—', style: Ob.display(26, color: Ob.lime)),
-                  ]),
-                ]),
-              ),
-            ],
-            if (rounds.isNotEmpty) ...[
-              const SizedBox(height: 22),
-              const ObEyebrow('The rounds'),
-              const SizedBox(height: 10),
-              ObCard(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(children: [
-                  for (final (i, r) in rounds.indexed) ...[
-                    if (i > 0) const ObHair(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      child: Row(children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: best.contains(r.round.id) ? Ob.lime : Colors.transparent,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: best.contains(r.round.id) ? Ob.lime : Ob.creamA(.35), width: 1.5),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(r.round.courseName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Ob.body(14, weight: FontWeight.w700)),
-                            Text('${df.format(r.round.playedAt)} · ${r.round.adjustedGrossScore ?? r.round.totalScore} adj. gross · slope ${r.tee?.slopeRating ?? '—'}',
-                                style: Ob.body(11, color: Ob.creamA(.5))),
-                          ]),
-                        ),
-                        Text(r.round.scoreDifferential?.toStringAsFixed(1) ?? '—',
-                            style: Ob.display(18, color: best.contains(r.round.id) ? Ob.lime : Ob.creamA(.6))),
-                      ]),
-                    ),
-                  ],
-                ]),
-              ),
-            ],
-            const SizedBox(height: 16),
-            Text('Each differential: (adjusted gross − course rating) × 113 ÷ slope.', style: Ob.body(12, height: 1.45, color: Ob.creamA(.5))),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _line(String k, String v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(children: [
-          Expanded(child: Text(k, style: Ob.body(14, color: Ob.creamA(.65)))),
-          Text(v, style: Ob.body(15, weight: FontWeight.w800)),
-        ]),
-      );
 }
 
 class _CaddieProfileSection extends StatelessWidget {

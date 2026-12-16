@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/app_config.dart';
+import '../demo/demo_club.dart';
 
 class RestaurantLocation {
   final String id;
@@ -49,6 +51,9 @@ class MenuItem {
   final String? photoUrl;
   final bool isNew;
 
+  /// When the club added it, if known.
+  final DateTime? createdAt;
+
   MenuItem({
     required this.id,
     required this.name,
@@ -58,6 +63,7 @@ class MenuItem {
     this.chefName,
     this.photoUrl,
     required this.isNew,
+    this.createdAt,
   });
 
   factory MenuItem.fromJson(Map<String, dynamic> json) => MenuItem(
@@ -69,11 +75,13 @@ class MenuItem {
         chefName: json['chef_name'],
         photoUrl: json['photo_url'],
         isNew: json['is_new'] ?? false,
+        createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
       );
 }
 
 final restaurantLocationsProvider =
     FutureProvider.autoDispose.family<List<RestaurantLocation>, String>((ref, clubId) async {
+  if (AppConfig.demoMode && clubId == DemoClub.id) return DemoClub.diningAreas;
   final supabase = Supabase.instance.client;
   final response = await supabase
       .from('club_restaurant_locations')
@@ -86,6 +94,7 @@ final restaurantLocationsProvider =
 
 final restaurantTablesProvider =
     FutureProvider.autoDispose.family<List<RestaurantTable>, String>((ref, locationId) async {
+  if (AppConfig.demoMode && locationId.startsWith('demo-')) return DemoClub.tables(locationId);
   final supabase = Supabase.instance.client;
   final response = await supabase
       .from('club_restaurant_tables')
@@ -112,6 +121,7 @@ class MenuDocument {
 
 final clubMenuDocumentsProvider =
     FutureProvider.autoDispose.family<List<MenuDocument>, String>((ref, clubId) async {
+  if (AppConfig.demoMode && clubId == DemoClub.id) return const [];
   final supabase = Supabase.instance.client;
   final response = await supabase
       .from('club_menu_documents')
@@ -122,10 +132,11 @@ final clubMenuDocumentsProvider =
 });
 
 final clubMenuProvider = FutureProvider.autoDispose.family<List<MenuItem>, String>((ref, clubId) async {
+  if (AppConfig.demoMode && clubId == DemoClub.id) return DemoClub.menu;
   final supabase = Supabase.instance.client;
   final response = await supabase
       .from('club_menu_items')
-      .select('id, name, description, category, price_kes, chef_name, photo_url, is_new')
+      .select('id, name, description, category, price_kes, chef_name, photo_url, is_new, created_at')
       .eq('club_id', clubId)
       .eq('is_available', true)
       .order('sort_order');
@@ -155,6 +166,7 @@ class ReservationSlotParams {
 /// Table ids already confirmed-booked for a given location/date/time slot.
 final bookedTableIdsProvider =
     FutureProvider.autoDispose.family<Set<String>, ReservationSlotParams>((ref, params) async {
+  if (AppConfig.demoMode && params.locationId.startsWith('demo-')) return DemoClub.booked(params.locationId);
   final supabase = Supabase.instance.client;
   final dateStr =
       '${params.date.year}-${params.date.month.toString().padLeft(2, '0')}-${params.date.day.toString().padLeft(2, '0')}';
@@ -166,4 +178,12 @@ final bookedTableIdsProvider =
       .eq('reservation_time', params.time)
       .eq('status', 'confirmed');
   return (response as List).map((r) => r['table_id'] as String).toSet();
+});
+
+/// The club's phone number, for "Call the clubhouse". Null when it has none.
+final clubPhoneProvider = FutureProvider.autoDispose.family<String?, String>((ref, clubId) async {
+  if (AppConfig.demoMode && clubId == DemoClub.id) return null;
+  final row = await Supabase.instance.client.from('clubs').select('contact_phone').eq('id', clubId).maybeSingle();
+  final phone = (row?['contact_phone'] as String?)?.trim();
+  return phone == null || phone.isEmpty ? null : phone;
 });

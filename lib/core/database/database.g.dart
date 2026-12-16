@@ -16058,6 +16058,650 @@ class TeeTimeRemindersCompanion extends UpdateCompanion<TeeTimeReminder> {
   }
 }
 
+class $YardageNotesTable extends YardageNotes
+    with TableInfo<$YardageNotesTable, YardageNote> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $YardageNotesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _supabaseIdMeta = const VerificationMeta(
+    'supabaseId',
+  );
+  @override
+  late final GeneratedColumn<String> supabaseId = GeneratedColumn<String>(
+    'supabase_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _courseNameMeta = const VerificationMeta(
+    'courseName',
+  );
+  @override
+  late final GeneratedColumn<String> courseName = GeneratedColumn<String>(
+    'course_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _holeMeta = const VerificationMeta('hole');
+  @override
+  late final GeneratedColumn<int> hole = GeneratedColumn<int>(
+    'hole',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _syncedMeta = const VerificationMeta('synced');
+  @override
+  late final GeneratedColumn<bool> synced = GeneratedColumn<bool>(
+    'synced',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("synced" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta(
+    'deleted',
+  );
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("deleted" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    userId,
+    supabaseId,
+    title,
+    body,
+    courseName,
+    hole,
+    createdAt,
+    updatedAt,
+    synced,
+    deleted,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'yardage_notes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<YardageNote> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('supabase_id')) {
+      context.handle(
+        _supabaseIdMeta,
+        supabaseId.isAcceptableOrUnknown(data['supabase_id']!, _supabaseIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_supabaseIdMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('course_name')) {
+      context.handle(
+        _courseNameMeta,
+        courseName.isAcceptableOrUnknown(data['course_name']!, _courseNameMeta),
+      );
+    }
+    if (data.containsKey('hole')) {
+      context.handle(
+        _holeMeta,
+        hole.isAcceptableOrUnknown(data['hole']!, _holeMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('synced')) {
+      context.handle(
+        _syncedMeta,
+        synced.isAcceptableOrUnknown(data['synced']!, _syncedMeta),
+      );
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(
+        _deletedMeta,
+        deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {supabaseId},
+  ];
+  @override
+  YardageNote map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return YardageNote(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      supabaseId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supabase_id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      courseName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}course_name'],
+      ),
+      hole: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}hole'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      synced: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}synced'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}deleted'],
+      )!,
+    );
+  }
+
+  @override
+  $YardageNotesTable createAlias(String alias) {
+    return $YardageNotesTable(attachedDatabase, alias);
+  }
+}
+
+class YardageNote extends DataClass implements Insertable<YardageNote> {
+  final int id;
+  final String userId;
+  final String supabaseId;
+  final String title;
+  final String body;
+
+  /// The course it is about, by name; null for a swing or range note.
+  final String? courseName;
+  final int? hole;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final bool synced;
+  final bool deleted;
+  const YardageNote({
+    required this.id,
+    required this.userId,
+    required this.supabaseId,
+    required this.title,
+    required this.body,
+    this.courseName,
+    this.hole,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.synced,
+    required this.deleted,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['user_id'] = Variable<String>(userId);
+    map['supabase_id'] = Variable<String>(supabaseId);
+    map['title'] = Variable<String>(title);
+    map['body'] = Variable<String>(body);
+    if (!nullToAbsent || courseName != null) {
+      map['course_name'] = Variable<String>(courseName);
+    }
+    if (!nullToAbsent || hole != null) {
+      map['hole'] = Variable<int>(hole);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['synced'] = Variable<bool>(synced);
+    map['deleted'] = Variable<bool>(deleted);
+    return map;
+  }
+
+  YardageNotesCompanion toCompanion(bool nullToAbsent) {
+    return YardageNotesCompanion(
+      id: Value(id),
+      userId: Value(userId),
+      supabaseId: Value(supabaseId),
+      title: Value(title),
+      body: Value(body),
+      courseName: courseName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(courseName),
+      hole: hole == null && nullToAbsent ? const Value.absent() : Value(hole),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      synced: Value(synced),
+      deleted: Value(deleted),
+    );
+  }
+
+  factory YardageNote.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return YardageNote(
+      id: serializer.fromJson<int>(json['id']),
+      userId: serializer.fromJson<String>(json['userId']),
+      supabaseId: serializer.fromJson<String>(json['supabaseId']),
+      title: serializer.fromJson<String>(json['title']),
+      body: serializer.fromJson<String>(json['body']),
+      courseName: serializer.fromJson<String?>(json['courseName']),
+      hole: serializer.fromJson<int?>(json['hole']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      synced: serializer.fromJson<bool>(json['synced']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'userId': serializer.toJson<String>(userId),
+      'supabaseId': serializer.toJson<String>(supabaseId),
+      'title': serializer.toJson<String>(title),
+      'body': serializer.toJson<String>(body),
+      'courseName': serializer.toJson<String?>(courseName),
+      'hole': serializer.toJson<int?>(hole),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'synced': serializer.toJson<bool>(synced),
+      'deleted': serializer.toJson<bool>(deleted),
+    };
+  }
+
+  YardageNote copyWith({
+    int? id,
+    String? userId,
+    String? supabaseId,
+    String? title,
+    String? body,
+    Value<String?> courseName = const Value.absent(),
+    Value<int?> hole = const Value.absent(),
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    bool? synced,
+    bool? deleted,
+  }) => YardageNote(
+    id: id ?? this.id,
+    userId: userId ?? this.userId,
+    supabaseId: supabaseId ?? this.supabaseId,
+    title: title ?? this.title,
+    body: body ?? this.body,
+    courseName: courseName.present ? courseName.value : this.courseName,
+    hole: hole.present ? hole.value : this.hole,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    synced: synced ?? this.synced,
+    deleted: deleted ?? this.deleted,
+  );
+  YardageNote copyWithCompanion(YardageNotesCompanion data) {
+    return YardageNote(
+      id: data.id.present ? data.id.value : this.id,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      supabaseId: data.supabaseId.present
+          ? data.supabaseId.value
+          : this.supabaseId,
+      title: data.title.present ? data.title.value : this.title,
+      body: data.body.present ? data.body.value : this.body,
+      courseName: data.courseName.present
+          ? data.courseName.value
+          : this.courseName,
+      hole: data.hole.present ? data.hole.value : this.hole,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      synced: data.synced.present ? data.synced.value : this.synced,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('YardageNote(')
+          ..write('id: $id, ')
+          ..write('userId: $userId, ')
+          ..write('supabaseId: $supabaseId, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('courseName: $courseName, ')
+          ..write('hole: $hole, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('synced: $synced, ')
+          ..write('deleted: $deleted')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    userId,
+    supabaseId,
+    title,
+    body,
+    courseName,
+    hole,
+    createdAt,
+    updatedAt,
+    synced,
+    deleted,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is YardageNote &&
+          other.id == this.id &&
+          other.userId == this.userId &&
+          other.supabaseId == this.supabaseId &&
+          other.title == this.title &&
+          other.body == this.body &&
+          other.courseName == this.courseName &&
+          other.hole == this.hole &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.synced == this.synced &&
+          other.deleted == this.deleted);
+}
+
+class YardageNotesCompanion extends UpdateCompanion<YardageNote> {
+  final Value<int> id;
+  final Value<String> userId;
+  final Value<String> supabaseId;
+  final Value<String> title;
+  final Value<String> body;
+  final Value<String?> courseName;
+  final Value<int?> hole;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<bool> synced;
+  final Value<bool> deleted;
+  const YardageNotesCompanion({
+    this.id = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.supabaseId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.courseName = const Value.absent(),
+    this.hole = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.synced = const Value.absent(),
+    this.deleted = const Value.absent(),
+  });
+  YardageNotesCompanion.insert({
+    this.id = const Value.absent(),
+    required String userId,
+    required String supabaseId,
+    required String title,
+    required String body,
+    this.courseName = const Value.absent(),
+    this.hole = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.synced = const Value.absent(),
+    this.deleted = const Value.absent(),
+  }) : userId = Value(userId),
+       supabaseId = Value(supabaseId),
+       title = Value(title),
+       body = Value(body);
+  static Insertable<YardageNote> custom({
+    Expression<int>? id,
+    Expression<String>? userId,
+    Expression<String>? supabaseId,
+    Expression<String>? title,
+    Expression<String>? body,
+    Expression<String>? courseName,
+    Expression<int>? hole,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<bool>? synced,
+    Expression<bool>? deleted,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (userId != null) 'user_id': userId,
+      if (supabaseId != null) 'supabase_id': supabaseId,
+      if (title != null) 'title': title,
+      if (body != null) 'body': body,
+      if (courseName != null) 'course_name': courseName,
+      if (hole != null) 'hole': hole,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (synced != null) 'synced': synced,
+      if (deleted != null) 'deleted': deleted,
+    });
+  }
+
+  YardageNotesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? userId,
+    Value<String>? supabaseId,
+    Value<String>? title,
+    Value<String>? body,
+    Value<String?>? courseName,
+    Value<int?>? hole,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<bool>? synced,
+    Value<bool>? deleted,
+  }) {
+    return YardageNotesCompanion(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      supabaseId: supabaseId ?? this.supabaseId,
+      title: title ?? this.title,
+      body: body ?? this.body,
+      courseName: courseName ?? this.courseName,
+      hole: hole ?? this.hole,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      synced: synced ?? this.synced,
+      deleted: deleted ?? this.deleted,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (supabaseId.present) {
+      map['supabase_id'] = Variable<String>(supabaseId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (courseName.present) {
+      map['course_name'] = Variable<String>(courseName.value);
+    }
+    if (hole.present) {
+      map['hole'] = Variable<int>(hole.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (synced.present) {
+      map['synced'] = Variable<bool>(synced.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('YardageNotesCompanion(')
+          ..write('id: $id, ')
+          ..write('userId: $userId, ')
+          ..write('supabaseId: $supabaseId, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('courseName: $courseName, ')
+          ..write('hole: $hole, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('synced: $synced, ')
+          ..write('deleted: $deleted')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -16087,6 +16731,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $TeeTimeRemindersTable teeTimeReminders = $TeeTimeRemindersTable(
     this,
   );
+  late final $YardageNotesTable yardageNotes = $YardageNotesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -16113,6 +16758,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     messages,
     inquiries,
     teeTimeReminders,
+    yardageNotes,
   ];
 }
 
@@ -26270,6 +26916,318 @@ typedef $$TeeTimeRemindersTableProcessedTableManager =
       TeeTimeReminder,
       PrefetchHooks Function()
     >;
+typedef $$YardageNotesTableCreateCompanionBuilder =
+    YardageNotesCompanion Function({
+      Value<int> id,
+      required String userId,
+      required String supabaseId,
+      required String title,
+      required String body,
+      Value<String?> courseName,
+      Value<int?> hole,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<bool> synced,
+      Value<bool> deleted,
+    });
+typedef $$YardageNotesTableUpdateCompanionBuilder =
+    YardageNotesCompanion Function({
+      Value<int> id,
+      Value<String> userId,
+      Value<String> supabaseId,
+      Value<String> title,
+      Value<String> body,
+      Value<String?> courseName,
+      Value<int?> hole,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<bool> synced,
+      Value<bool> deleted,
+    });
+
+class $$YardageNotesTableFilterComposer
+    extends Composer<_$AppDatabase, $YardageNotesTable> {
+  $$YardageNotesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supabaseId => $composableBuilder(
+    column: $table.supabaseId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get courseName => $composableBuilder(
+    column: $table.courseName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get hole => $composableBuilder(
+    column: $table.hole,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get synced => $composableBuilder(
+    column: $table.synced,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$YardageNotesTableOrderingComposer
+    extends Composer<_$AppDatabase, $YardageNotesTable> {
+  $$YardageNotesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get supabaseId => $composableBuilder(
+    column: $table.supabaseId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get courseName => $composableBuilder(
+    column: $table.courseName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get hole => $composableBuilder(
+    column: $table.hole,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get synced => $composableBuilder(
+    column: $table.synced,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$YardageNotesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $YardageNotesTable> {
+  $$YardageNotesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get supabaseId => $composableBuilder(
+    column: $table.supabaseId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<String> get courseName => $composableBuilder(
+    column: $table.courseName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get hole =>
+      $composableBuilder(column: $table.hole, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get synced =>
+      $composableBuilder(column: $table.synced, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+}
+
+class $$YardageNotesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $YardageNotesTable,
+          YardageNote,
+          $$YardageNotesTableFilterComposer,
+          $$YardageNotesTableOrderingComposer,
+          $$YardageNotesTableAnnotationComposer,
+          $$YardageNotesTableCreateCompanionBuilder,
+          $$YardageNotesTableUpdateCompanionBuilder,
+          (
+            YardageNote,
+            BaseReferences<_$AppDatabase, $YardageNotesTable, YardageNote>,
+          ),
+          YardageNote,
+          PrefetchHooks Function()
+        > {
+  $$YardageNotesTableTableManager(_$AppDatabase db, $YardageNotesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$YardageNotesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$YardageNotesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$YardageNotesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> supabaseId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<String?> courseName = const Value.absent(),
+                Value<int?> hole = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<bool> synced = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+              }) => YardageNotesCompanion(
+                id: id,
+                userId: userId,
+                supabaseId: supabaseId,
+                title: title,
+                body: body,
+                courseName: courseName,
+                hole: hole,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                synced: synced,
+                deleted: deleted,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String userId,
+                required String supabaseId,
+                required String title,
+                required String body,
+                Value<String?> courseName = const Value.absent(),
+                Value<int?> hole = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<bool> synced = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+              }) => YardageNotesCompanion.insert(
+                id: id,
+                userId: userId,
+                supabaseId: supabaseId,
+                title: title,
+                body: body,
+                courseName: courseName,
+                hole: hole,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                synced: synced,
+                deleted: deleted,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$YardageNotesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $YardageNotesTable,
+      YardageNote,
+      $$YardageNotesTableFilterComposer,
+      $$YardageNotesTableOrderingComposer,
+      $$YardageNotesTableAnnotationComposer,
+      $$YardageNotesTableCreateCompanionBuilder,
+      $$YardageNotesTableUpdateCompanionBuilder,
+      (
+        YardageNote,
+        BaseReferences<_$AppDatabase, $YardageNotesTable, YardageNote>,
+      ),
+      YardageNote,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -26318,4 +27276,6 @@ class $AppDatabaseManager {
       $$InquiriesTableTableManager(_db, _db.inquiries);
   $$TeeTimeRemindersTableTableManager get teeTimeReminders =>
       $$TeeTimeRemindersTableTableManager(_db, _db.teeTimeReminders);
+  $$YardageNotesTableTableManager get yardageNotes =>
+      $$YardageNotesTableTableManager(_db, _db.yardageNotes);
 }

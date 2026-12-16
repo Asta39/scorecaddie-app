@@ -9,6 +9,7 @@ import '../../widgets/top_notification.dart';
 import '../onboarding/ob_app.dart';
 import '../onboarding/ob_forms.dart';
 import '../onboarding/ob_style.dart';
+import '../../widgets/sheet_text_controller.dart';
 
 class GroupCertificationScreen extends ConsumerStatefulWidget {
   final String groupRoundId;
@@ -177,10 +178,10 @@ class _GroupCertificationScreenState extends ConsumerState<GroupCertificationScr
   }
 
   void _showDisputeDialog(String pId) {
-    final controller = TextEditingController();
     showObSheet(
       context,
-      (ctx) => ObSheet(
+      (ctx) => SheetTextController(
+        builder: (ctx, controller) => ObSheet(
         title: 'What\'s wrong?',
         subtitle: 'The scorekeeper sees your note.',
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -207,6 +208,7 @@ class _GroupCertificationScreenState extends ConsumerState<GroupCertificationScr
           ),
         ]),
       ),
-    ).whenComplete(controller.dispose);
+      ),
+    );
   }
 }

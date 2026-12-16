@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/theme/app_theme.dart';
+import '../../screens/onboarding/ob_style.dart';
 import '../../core/services/notification_service.dart';
 import 'notification_top_sheet.dart';
 
@@ -26,7 +27,7 @@ class NotificationBell extends ConsumerWidget {
                     decoration: BoxDecoration(
                       color: AppColors.golfLime,
                       shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
+                      border: Border.all(color: Ob.bg, width: 2),
                     ),
                   ),
                 )

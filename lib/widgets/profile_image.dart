@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../core/theme/app_theme.dart';
+import '../screens/onboarding/ob_color.dart';
 
 class ProfileImage extends StatelessWidget {
   final String? url;
@@ -29,9 +30,9 @@ class ProfileImage extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.grey50,
+        color: const ObColor(AppColors.grey50, Color(0xFF2C2C2E)),
         borderRadius: BorderRadius.circular(effectiveBorderRadius),
-        border: Border.all(color: AppColors.grey100),
+        border: Border.all(color: const ObColor(AppColors.grey100, Color(0xFF3A3A3C))),
       ),
       child: Center(
         child: (name != null && name!.isNotEmpty)
@@ -40,10 +41,10 @@ class ProfileImage extends StatelessWidget {
                 style: TextStyle(
                   fontWeight: FontWeight.w900,
                   fontSize: size * 0.4,
-                  color: AppColors.grey300,
+                  color: const ObColor(AppColors.grey300, Color(0xFF8E8E93)),
                 ),
               )
-            : Icon(placeholderIcon, color: AppColors.grey300, size: size * 0.4),
+            : Icon(placeholderIcon, color: const ObColor(AppColors.grey300, Color(0xFF8E8E93)), size: size * 0.4),
       ),
     );
 
@@ -78,9 +79,9 @@ class ProfileImage extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.grey50,
+        color: const ObColor(AppColors.grey50, Color(0xFF2C2C2E)),
         borderRadius: BorderRadius.circular(effectiveBorderRadius),
-        border: Border.all(color: AppColors.grey100),
+        border: Border.all(color: const ObColor(AppColors.grey100, Color(0xFF3A3A3C))),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(effectiveBorderRadius),

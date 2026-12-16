@@ -7,6 +7,10 @@ import '../core/services/profile_service.dart';
 import '../core/models/auth_user.dart';
 import '../core/utils/poll_stream.dart';
 import 'database_providers.dart';
+import 'package:drift/drift.dart' as drift;
+import '../core/config/app_config.dart';
+import '../core/demo/demo_coaching.dart';
+import '../core/database/demo_seed.dart' show demoPlayerName;
 
 final supabaseClientProvider = Provider<supabase.SupabaseClient>((ref) {
   return supabase.Supabase.instance.client;
@@ -43,7 +47,20 @@ final userProfileProvider = StreamProvider<db.UserProfile?>((ref) {
   if (uid == null) {
     return Stream.value(null);
   }
-  return ref.watch(databaseProvider).watchProfile(uid);
+  final profile = ref.watch(databaseProvider).watchProfile(uid);
+  if (AppConfig.demoRole == 'coach' || AppConfig.demoRole == 'player') {
+    // Demo only: the account shows as a made-up, fully set-up coach or
+    // player on this phone. The stored profile (and the server) keep the
+    // real role and name.
+    final coach = AppConfig.demoCoach;
+    return profile.map((p) => p?.copyWith(
+          role: drift.Value(AppConfig.demoRole),
+          name: coach ? DemoCoachingService.coachName : demoPlayerName,
+          avatarUrl: const drift.Value(null),
+          profileComplete: true,
+        ));
+  }
+  return profile;
 });
 
 final specificUserProfileProvider = StreamProvider.family<db.UserProfile?, String>((ref, userId) {

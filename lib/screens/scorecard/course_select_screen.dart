@@ -11,17 +11,22 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../onboarding/ob_app.dart';
 import '../onboarding/ob_forms.dart';
 import '../onboarding/ob_style.dart';
-import '../onboarding/ob_widgets.dart';
 import '../../providers/app_providers.dart';
 import '../../core/database/database.dart' as db;
 import '../../core/cloud/group_sync_service.dart';
 import '../../widgets/top_notification.dart';
 import '../../widgets/loading_spinner.dart';
+import '../../widgets/folio/fo_page.dart';
+import '../../widgets/folio/folio.dart';
 import '../../providers/scorecard_scanner_provider.dart';
 import 'package:intl/intl.dart';
 
 class CourseSelectScreen extends ConsumerStatefulWidget {
-  const CourseSelectScreen({super.key});
+  const CourseSelectScreen({super.key, this.start});
+
+  /// Opens straight into a mode from the Play tab: 'group' turns on Group
+  /// round, 'join' opens Join a round.
+  final String? start;
   @override
   ConsumerState<CourseSelectScreen> createState() => _CourseSelectScreenState();
 }
@@ -32,7 +37,14 @@ class _CourseSelectScreenState extends ConsumerState<CourseSelectScreen> {
   String _search = '';
   bool isLoading = false;
   bool isGroupRound = false;
-  
+
+  @override
+  void initState() {
+    super.initState();
+    isGroupRound = widget.start == 'group';
+    if (widget.start == 'join') WidgetsBinding.instance.addPostFrameCallback((_) => _joinRound());
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -51,70 +63,121 @@ class _CourseSelectScreenState extends ConsumerState<CourseSelectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
     return Scaffold(
       backgroundColor: Ob.bg,
-      body: DefaultTextStyle(
-        style: Ob.textBase,
-        child: Stack(children: [
-          SafeArea(
-            bottom: false,
-            child: CustomScrollView(
-              physics: const BouncingScrollPhysics(),
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  sliver: SliverList.list(children: [
-                    ObTopBar('Where are you playing?', onBack: () => context.pop()),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _searchController,
-                      onChanged: (v) => setState(() => _search = v),
-                      cursorColor: Ob.lime,
-                      style: Ob.body(15, weight: FontWeight.w600),
-                      decoration: obInput(null, hint: 'Search Kenyan courses', prefix: Icon(LucideIcons.search, size: 18, color: Ob.creamA(.5))).copyWith(
-                        fillColor: Ob.creamA(.05),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Ob.creamA(.14), width: 2)),
-                      ),
-                    ).rise(),
-                    const SizedBox(height: 14),
-                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: _quick(LucideIcons.scanLine, 'Scan a card', 'Photo to scores in seconds', false, _showScanScorecardWorkflow)),
-                      const SizedBox(width: 10),
-                      Expanded(child: _quick(LucideIcons.users, 'Group round', isGroupRound ? 'On · pick a course' : 'Score together, live', isGroupRound, () => setState(() => isGroupRound = !isGroupRound))),
-                      const SizedBox(width: 10),
-                      Expanded(child: _quick(LucideIcons.qrCode, 'Join a round', 'Scan or enter a code', false, _joinRound)),
-                    ]).rise(1),
-                  ]),
-                ),
-                ..._buildCourseSections(ref),
-              ],
-            ),
+      body: Stack(children: [
+        GestureDetector(
+          onTap: () => FocusScope.of(context).unfocus(),
+          behavior: HitTestBehavior.translucent,
+          child: ListView(
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(16, top + kFoTopBarSpace - 4, 16, 48),
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Semantics(header: true, child: Text('Where are you playing?', style: Fo.t(34, weight: FontWeight.w700, height: 41 / 34, spacing: -0.4))),
+              ),
+              const SizedBox(height: 16),
+              _searchField(),
+              const SizedBox(height: 28),
+              IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(child: _quick(FoTone.pink, LucideIcons.scanLine, 'Scan a card', 'From a photo', false, _showScanScorecardWorkflow)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _quick(FoTone.orange, LucideIcons.users, 'Group round', isGroupRound ? 'On · pick a course' : 'Score live', isGroupRound, () => setState(() => isGroupRound = !isGroupRound))),
+                  const SizedBox(width: 10),
+                  Expanded(child: _quick(FoTone.teal, LucideIcons.qrCode, 'Join a round', 'Scan or code', false, _joinRound)),
+                ]),
+              ),
+              ..._buildCourseSections(ref),
+            ],
           ),
-          if (isLoading) Container(color: Colors.black.withValues(alpha: 0.5), child: const LoadingSpinner(size: 80)),
-        ]),
-      ),
+        ),
+        const FoTopBar(),
+        if (isLoading) Container(color: Colors.black.withValues(alpha: 0.5), child: const LoadingSpinner(size: 80)),
+      ]),
     );
   }
 
-  Widget _quick(IconData icon, String title, String sub, bool on, VoidCallback onTap) {
-    return ObSelectTile(
-      selected: on,
-      onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
-      child: SizedBox(
-        height: 104,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(color: on ? Ob.lime : Ob.lime.withValues(alpha: .12), borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, size: 18, color: on ? Ob.ink : Ob.lime),
+  /// iOS-style search field: a soft grey fill, no border.
+  static const _fill = ObColor(Color(0x1F767680), Color(0x3D767680));
+
+  Widget _searchField() {
+    return Container(
+      height: 36,
+      decoration: BoxDecoration(color: _fill, borderRadius: BorderRadius.circular(10)),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(children: [
+        Icon(LucideIcons.search, size: 17, color: Fo.sec),
+        const SizedBox(width: 6),
+        Expanded(
+          child: TextField(
+            controller: _searchController,
+            onChanged: (v) => setState(() => _search = v),
+            cursorColor: Ob.lime,
+            textInputAction: TextInputAction.search,
+            style: Fo.t(17, height: 22 / 17),
+            decoration: InputDecoration(
+              isCollapsed: true,
+              border: InputBorder.none,
+              filled: false,
+              hintText: 'Search Kenyan courses',
+              hintStyle: Fo.t(17, color: Fo.sec, height: 22 / 17),
+            ),
           ),
-          const Spacer(),
-          Text(title, style: Ob.body(14, weight: FontWeight.w800, height: 1.2)),
-          const SizedBox(height: 2),
-          Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: Ob.body(11, height: 1.35, color: Ob.creamA(.55))),
-        ]),
+        ),
+        if (_search.isNotEmpty)
+          Semantics(
+            button: true,
+            label: 'Clear search',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() {
+                _searchController.clear();
+                _search = '';
+              }),
+              child: SizedBox(width: 32, height: 36, child: Icon(LucideIcons.circleX, size: 17, color: Fo.sec)),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  Widget _quick(FoTone tone, IconData icon, String title, String sub, bool on, VoidCallback onTap) {
+    return Semantics(
+      selected: title == 'Group round' ? on : null,
+      child: FoPress(
+        onTap: onTap,
+        label: '$title. $sub',
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: on ? _tint : Ob.cardFill,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: on ? Ob.lime : Colors.transparent, width: 2),
+          ),
+          child: ExcludeSemantics(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                FoTile(tone, icon, size: 30, iconSize: 18),
+                const Spacer(),
+                if (on) Icon(LucideIcons.circleCheck, size: 18, color: Ob.lime),
+              ]),
+              const SizedBox(height: 12),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(title, maxLines: 1, style: Fo.t(15, weight: FontWeight.w600, height: 20 / 15)),
+              ),
+              const SizedBox(height: 1),
+              Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: Fo.t(13, color: on ? Ob.lime : Fo.sec, height: 18 / 13)),
+            ]),
+          ),
+        ),
       ),
     );
   }
@@ -184,23 +247,39 @@ class _CourseSelectScreenState extends ConsumerState<CourseSelectScreen> {
     );
   }
 
+  /// Brand green as a soft fill (light 11%, dark 18%).
+  static const _tint = ObColor(Color(0x1C2E7D1F), Color(0x2E6BBF3A));
+
   List<Widget> _buildCourseSections(WidgetRef ref) {
     final coursesAsync = ref.watch(coursesProvider);
     final nearby = ref.watch(nearbyCoursesProvider).valueOrNull ?? const <CourseWithDistance>[];
     final recent = ref.watch(recentlyPlayedCoursesProvider).valueOrNull ?? const [];
+    final rounds = ref.watch(roundsProvider).valueOrNull ?? const <db.Round>[];
     final homeId = ref.watch(userProfileProvider).valueOrNull?.homeCourseId;
 
+    // When you last played each course.
+    final lastPlayed = <int, DateTime>{};
+    for (final r in rounds) {
+      final seen = lastPlayed[r.courseId];
+      if (seen == null || r.playedAt.isAfter(seen)) lastPlayed[r.courseId] = r.playedAt;
+    }
+
     return coursesAsync.when(
-      loading: () => [const SliverFillRemaining(child: LoadingSpinner())],
-      error: (e, _) => [SliverFillRemaining(child: Center(child: Text('Couldn\'t load courses.', style: Ob.body(14, color: Ob.creamA(.7)))))],
+      loading: () => [const Padding(padding: EdgeInsets.only(top: 60), child: Center(child: CupertinoActivityIndicator()))],
+      error: (e, _) => [Padding(padding: const EdgeInsets.only(top: 40), child: Center(child: Text('Couldn’t load courses.', style: Fo.t(15, color: Fo.sec))))],
       data: (all) {
+        String meta(db.Course c) => [if (c.location.trim().isNotEmpty) c.location.trim(), if (c.par18 != null) 'Par ${c.par18}', if (c.id == homeId) 'Home club'].join(' · ');
+
         if (_search.isNotEmpty) {
           final q = _search.toLowerCase();
           final hits = all.where((c) => c.name.toLowerCase().contains(q) || c.location.toLowerCase().contains(q)).toList();
+          if (hits.isEmpty) return [const SizedBox(height: 28), _buildEmptyState()];
           return [
-            if (hits.isEmpty) _buildEmptyState() else ...[_buildSectionHeader('${hits.length} ${hits.length == 1 ? 'course' : 'courses'}', LucideIcons.search), _list([for (final c in hits) (c, null)])],
+            _section('${hits.length} ${hits.length == 1 ? 'course' : 'courses'}', [for (final c in hits) _row(c, meta(c), null)]),
+            _addCourseLink(),
           ];
         }
+
         final here = nearby.where((n) => n.distance < 500).firstOrNull;
         final km = {for (final n in nearby) n.course.id: n.distance};
         final recentIds = [for (final r in recent.take(3)) (r as dynamic).id as int].where((id) => id != here?.course.id).toList();
@@ -209,128 +288,115 @@ class _CourseSelectScreenState extends ConsumerState<CourseSelectScreen> {
         final rest = all.where((c) => c.id != here?.course.id && !recentIds.contains(c.id) && !near.any((n) => n.id == c.id)).toList();
 
         return [
-          if (here != null)
-            SliverPadding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 0), sliver: SliverToBoxAdapter(child: _hereCard(here.course, homeId == here.course.id).rise(2))),
-          if (recents.isNotEmpty) ...[_buildSectionHeader('Played lately', LucideIcons.history), _list([for (final c in recents) (c, km[c.id])])],
-          if (near.isNotEmpty) ...[_buildSectionHeader('Nearby courses', LucideIcons.navigation), _list([for (final c in near) (c, km[c.id])])],
-          _buildSectionHeader(here == null && recents.isEmpty && near.isEmpty ? 'All courses' : 'Everywhere else', LucideIcons.list),
-          _list([for (final c in rest) (c, km[c.id])]),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 60),
-              child: Center(
-                child: TextButton(
-                  onPressed: () => context.push('/courses/add'),
-                  child: Text('Can\'t find your course? Add it', style: Ob.body(14, weight: FontWeight.w700, color: Ob.lime)),
-                ),
-              ),
-            ),
-          ),
+          if (here != null) ...[const SizedBox(height: 28), _hereCard(here.course, homeId == here.course.id)],
+          if (recents.isNotEmpty)
+            _section('Played lately', [
+              for (final c in recents) _row(c, meta(c), lastPlayed[c.id] == null ? null : DateFormat('d MMM').format(lastPlayed[c.id]!)),
+            ]),
+          if (near.isNotEmpty) _section('Nearby', [for (final c in near) _row(c, meta(c), _distance(km[c.id]))]),
+          _section(here == null && recents.isEmpty && near.isEmpty ? 'All courses' : 'Everywhere else', [for (final c in rest) _row(c, meta(c), _distance(km[c.id]))]),
+          _addCourseLink(),
         ];
       },
     );
   }
 
+  static String? _distance(double? d) {
+    if (d == null) return null;
+    return d < 1000 ? '${d.round()} m' : '${(d / 1000).toStringAsFixed(d < 10000 ? 1 : 0)} km';
+  }
+
+  FoRow _row(db.Course c, String meta, String? value) => FoRow(
+        c.name,
+        leading: FoCrest(c.name, size: 36, radius: 10),
+        subtitle: meta.isEmpty ? null : meta,
+        value: value,
+        onTap: () => _onCourseSelected(c),
+      );
+
+  Widget _section(String title, List<FoRow> rows) {
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+          child: Semantics(header: true, child: Text(title, style: Fo.t(22, weight: FontWeight.w700, height: 28 / 22, spacing: -0.2))),
+        ),
+        FoList(rows),
+      ]),
+    );
+  }
+
+  Widget _addCourseLink() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Center(
+        child: Semantics(
+          button: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => context.push('/courses/add'),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Center(widthFactor: 1, child: Text('Can’t find your course? Add it', style: Fo.t(17, color: Ob.lime))),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// When GPS puts you on a course: play it in one tap.
   Widget _hereCard(db.Course c, bool home) {
     return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: Ob.roleFill, borderRadius: BorderRadius.circular(28), border: Border.all(color: Ob.lime.withValues(alpha: .22))),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(22)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Container(width: 8, height: 8, decoration: const BoxDecoration(color: Ob.lime, shape: BoxShape.circle)),
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: Ob.lime, shape: BoxShape.circle)),
           const SizedBox(width: 8),
-          Text('YOU\'RE HERE', style: Ob.eyebrow()),
-          const Spacer(),
-          Text('GPS', style: Ob.body(12, color: Ob.creamA(.6))),
+          Text('You’re here', style: Fo.t(15, weight: FontWeight.w600, color: Ob.lime, height: 20 / 15)),
         ]),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         Row(children: [
-          ObCrest(c.name, size: 64, radius: 18),
+          FoCrest(c.name, size: 56, radius: 14),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.name, style: Ob.display(24, height: 1.05)),
-              const SizedBox(height: 3),
-              Text(['Par ${c.par18 ?? '—'}', if (home) 'your home club'].join(' · '), style: Ob.body(13, color: Ob.creamA(.62))),
+              Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Fo.t(22, weight: FontWeight.w700, height: 28 / 22)),
+              const SizedBox(height: 2),
+              Text([if (c.par18 != null) 'Par ${c.par18}', if (home) 'Home club'].join(' · '), style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
             ]),
           ),
         ]),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Row(children: [
           Expanded(
-            flex: 7,
-            child: ObButton(
-              onPressed: () => _onCourseSelected(c),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(LucideIcons.flag, size: 18, color: Ob.ink),
-                const SizedBox(width: 8),
-                Text('Play here', style: Ob.label(16, weight: FontWeight.w800)),
-              ]),
-            ),
+            flex: 13,
+            child: FoPill(label: 'Play here', icon: LucideIcons.flag, background: Ob.lime, foreground: Ob.ink, onTap: () => _onCourseSelected(c)),
           ),
           const SizedBox(width: 10),
           Expanded(
-            flex: 5,
-            child: ObButton(tone: ObButtonTone.dark, onPressed: () => context.push('/scorecard/intel/${c.id}'), child: Text('Course info', style: Ob.label(15, weight: FontWeight.w800))),
+            flex: 10,
+            child: FoPill(label: 'Course info', background: _tint, foreground: Ob.lime, onTap: () => context.push('/scorecard/intel/${c.id}')),
           ),
         ]),
       ]),
     );
   }
 
-  Widget _buildSectionHeader(String title, IconData icon) {
-    return SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(20, 22, 20, 10), child: ObEyebrow(title)));
-  }
-
-  Widget _list(List<(db.Course, double?)> rows) {
-    return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      sliver: SliverToBoxAdapter(
-        child: ObCard(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(children: [
-            for (final (i, (c, d)) in rows.indexed) ...[
-              if (i > 0) const ObHair(),
-              InkWell(
-                onTap: () => _onCourseSelected(c),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                  child: Row(children: [
-                    ObCrest(c.name, size: 44, radius: 13),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Ob.body(15, weight: FontWeight.w700)),
-                        Text('${c.location} · Par ${c.par18 ?? '—'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Ob.body(12, color: Ob.creamA(.55))),
-                      ]),
-                    ),
-                    if (d != null) Text(d < 1000 ? '${d.round()} m' : '${(d / 1000).toStringAsFixed(d < 10000 ? 1 : 0)} km', style: Ob.body(13, weight: FontWeight.w800, color: Ob.creamA(.72))),
-                  ]),
-                ),
-              ),
-            ],
-          ]),
-        ),
-      ),
-    );
-  }
-
   Widget _buildEmptyState() {
-    return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-      sliver: SliverToBoxAdapter(
-        child: ObCard(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('No course called "$_search".', style: Ob.body(15, weight: FontWeight.w700)),
-            const SizedBox(height: 12),
-            ObButton(
-              onPressed: () => context.push('/courses/add'),
-              child: Text('Add it yourself', style: Ob.label(15, weight: FontWeight.w800)),
-            ),
-          ]),
-        ),
-      ),
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(22)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('No course called “$_search”', style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
+        const SizedBox(height: 4),
+        Text('Check the spelling, or add it and it’s yours to score.', style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+        const SizedBox(height: 16),
+        FoPill(label: 'Add this course', icon: LucideIcons.plus, background: Ob.lime, foreground: Ob.ink, onTap: () => context.push('/courses/add')),
+      ]),
     );
   }
 

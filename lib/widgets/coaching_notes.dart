@@ -7,6 +7,7 @@ import '../screens/onboarding/ob_app.dart';
 import '../screens/onboarding/ob_forms.dart';
 import '../screens/onboarding/ob_style.dart';
 import 'top_notification.dart';
+import 'sheet_text_controller.dart';
 
 /// Notes a coach and a player leave each other. There's no chat in the app:
 /// they call to talk, and write here what should be remembered. Only the two
@@ -52,10 +53,10 @@ class CoachingNotes extends ConsumerWidget {
   }
 
   Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final c = TextEditingController();
     final text = await showObSheet<String>(
       context,
-      (ctx) => ObSheet(
+      (ctx) => SheetTextController(
+        builder: (ctx, c) => ObSheet(
         title: 'New note',
         subtitle: '$otherName will see it',
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -73,7 +74,8 @@ class CoachingNotes extends ConsumerWidget {
           ObButton(height: 50, radius: 14, onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text('Save note', style: Ob.label(17))),
         ]),
       ),
-    ).whenComplete(c.dispose);
+      ),
+    );
     if (text == null || text.isEmpty) return;
     try {
       await ref.read(coachingServiceProvider).addNote(coachId: coachId, playerId: playerId, body: text);

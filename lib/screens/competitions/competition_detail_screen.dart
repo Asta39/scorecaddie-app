@@ -22,7 +22,10 @@ enum _Tab { overview, sheet, results }
 /// leaderboard.
 class CompetitionDetailScreen extends ConsumerStatefulWidget {
   final String competitionId;
-  const CompetitionDetailScreen({super.key, required this.competitionId});
+  const CompetitionDetailScreen({super.key, required this.competitionId, this.initialTab});
+
+  /// 'overview', 'sheet' or 'results'; null picks by the competition's state.
+  final String? initialTab;
 
   @override
   ConsumerState<CompetitionDetailScreen> createState() => _CompetitionDetailScreenState();
@@ -41,7 +44,9 @@ class _CompetitionDetailScreenState extends ConsumerState<CompetitionDetailScree
 
     // Open where it matters: results while it's on or done, the start sheet
     // once you're in, otherwise the overview.
+    final asked = _Tab.values.where((t) => t.name == widget.initialTab).firstOrNull;
     final tab = _tab ??
+        asked ??
         (c == null
             ? _Tab.overview
             : (c.isInProgress || c.isCompleted)
@@ -684,11 +689,11 @@ class _CompetitionEntrySheetState extends ConsumerState<CompetitionEntrySheet> {
                 ),
                 IconButton(onPressed: _ph > 0 ? () => setState(() => _ph--) : null, icon: Icon(LucideIcons.minus, color: Ob.creamA(.7)), tooltip: 'Lower'),
                 SizedBox(
-                  width: 52,
+                  width: 64,
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 180),
                     transitionBuilder: (child, a) => SlideTransition(position: Tween(begin: const Offset(0, .35), end: Offset.zero).animate(a), child: FadeTransition(opacity: a, child: child)),
-                    child: Text('$_ph', key: ValueKey(_ph), textAlign: TextAlign.center, style: Ob.display(40, height: 1)),
+                    child: FittedBox(key: ValueKey(_ph), fit: BoxFit.scaleDown, child: Text('$_ph', maxLines: 1, softWrap: false, textAlign: TextAlign.center, style: Ob.display(40, height: 1))),
                   ),
                 ),
                 IconButton(onPressed: _ph < 54 ? () => setState(() => _ph++) : null, icon: Icon(LucideIcons.plus, color: Ob.creamA(.7)), tooltip: 'Raise'),

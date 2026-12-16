@@ -114,6 +114,17 @@ class PracticeStats {
   final String bestAccuracyClub;
   final int totalBallsThisMonth;
 
+  /// Logged balls by strike: great, good, okay, miss.
+  final int great, good, okay, miss;
+
+  /// When the first finished session started.
+  final DateTime? firstSessionAt;
+
+  int get graded => great + good + okay + miss;
+
+  /// Great and good balls out of all graded balls, 0–100. Null with none graded.
+  double? get strikeQuality => graded == 0 ? null : (great + good) / graded * 100;
+
   const PracticeStats({
     required this.totalSessions,
     required this.totalTime,
@@ -124,6 +135,11 @@ class PracticeStats {
     required this.mostPracticedClub,
     required this.bestAccuracyClub,
     required this.totalBallsThisMonth,
+    this.great = 0,
+    this.good = 0,
+    this.okay = 0,
+    this.miss = 0,
+    this.firstSessionAt,
   });
 
   factory PracticeStats.empty() => const PracticeStats(
@@ -148,10 +164,14 @@ class ClubPracticeStat {
   final double accuracy;
   final double avgDistance;
 
+  /// Great and good balls out of this club's balls, 0–100.
+  final double strikeQuality;
+
   const ClubPracticeStat({
     required this.clubName,
     required this.ballsHit,
     required this.accuracy,
     required this.avgDistance,
+    this.strikeQuality = 0,
   });
 }

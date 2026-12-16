@@ -1,366 +1,729 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:drift/drift.dart' as drift;
-import 'package:uuid/uuid.dart';
-import '../../widgets/voice_beam.dart';
-import '../../widgets/voice_orb_visualizer.dart' show OrbState;
-import '../onboarding/ob_app.dart';
-import '../onboarding/ob_style.dart';
-import '../onboarding/ob_widgets.dart';
-import '../../providers/app_providers.dart';
-import '../../core/database/database.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show DateFormat;
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:uuid/uuid.dart';
 
-import '../../core/database/database.dart' as db_pkg;
+import '../../core/database/database.dart' as db;
+import '../../providers/app_providers.dart';
+import '../../widgets/folio/fo_page.dart';
+import '../../widgets/folio/folio.dart';
+import '../onboarding/ob_style.dart';
 
-class PracticeRangeScreen extends ConsumerWidget {
+const _onAccent = ObColor(Color(0xFFFFFFFF), Color(0xFF0B1A02));
+const _warn = ObColor(Color(0xFFC2410C), Color(0xFFFF7A45));
+const _destructive = ObColor(Color(0xFFDC2626), Color(0xFFFF453A));
+const _tileOrange = Color(0xFFFF9500);
+const _tileBlue = ObColor(Color(0xFF007AFF), Color(0xFF0A84FF));
+
+/// "Muthaiga Golf Club" → "Muthaiga"; "Royal Nairobi Golf Club" → "Royal Nairobi".
+String _shortClub(String name) {
+  final w = name.trim().split(RegExp(r'\s+'));
+  if (w.length > 1 && const {'royal', 'the'}.contains(w.first.toLowerCase())) return '${w[0]} ${w[1]}';
+  return w.first;
+}
+
+/// Today, a weekday within the last week, then "14 Dec".
+String _when(DateTime t) {
+  final days = DateUtils.dateOnly(DateTime.now()).difference(DateUtils.dateOnly(t)).inDays;
+  if (days == 0) return 'Today';
+  if (days > 0 && days < 7) return DateFormat('EEE').format(t);
+  return DateFormat('d MMM').format(t);
+}
+
+/// Range: your carries and notes (the yardage book), drills to start, and
+/// the sessions you've logged.
+class PracticeRangeScreen extends ConsumerStatefulWidget {
   const PracticeRangeScreen({super.key});
 
-  Future<void> _startSession(BuildContext context, WidgetRef ref, String type, {int? drillId, String? coachDrillId, int? targetDistance}) async {
-    _showLoggingChoice(context, ref, (isVoice) => _createSession(context, ref, type, isVoice: isVoice, drillId: drillId, coachDrillId: coachDrillId, targetDistance: targetDistance));
-  }
+  @override
+  ConsumerState<PracticeRangeScreen> createState() => _PracticeRangeScreenState();
+}
 
-  Future<void> _createSession(BuildContext context, WidgetRef ref, String type, {required bool isVoice, int? drillId, String? coachDrillId, int? targetDistance}) async {
-    {
-      final database = ref.read(databaseProvider);
-      final user = ref.read(authStateProvider).valueOrNull;
-      final syncService = ref.read(syncServiceProvider);
+class _PracticeRangeScreenState extends ConsumerState<PracticeRangeScreen> {
+  bool _allNotes = false;
+  bool _allSessions = false;
 
-      if (user == null) return;
-      final supabaseId = const Uuid().v4();
+  // ─── Starting a session ────────────────────────────────────────────────
 
-      // 1. Local Insert
-      final sessionId = await database.into(database.practiceSessions).insert(
-        db_pkg.PracticeSessionsCompanion.insert(
-          userId: user.uid,
-          supabaseId: drift.Value(supabaseId),
-          startTime: drift.Value(DateTime.now()),
-          sessionType: drift.Value(type),
-          drillId: drift.Value(drillId),
-          coachDrillId: drift.Value(coachDrillId),
-          targetDistance: drift.Value(targetDistance),
-        ),
-      );
+  Future<void> _createSession(String type, {required bool isVoice, int? drillId, String? coachDrillId, int? targetDistance}) async {
+    final database = ref.read(databaseProvider);
+    final user = ref.read(authStateProvider).valueOrNull;
+    final syncService = ref.read(syncServiceProvider);
+    if (user == null) return;
 
-      // 2. Instant Sync
-      final fullSession = await (database.select(database.practiceSessions)..where((s) => s.id.equals(sessionId))).get().then((list) => list.firstOrNull);
-      if (fullSession != null) {
-        syncService.syncPracticeSession(fullSession).catchError((e) => debugPrint('Sync error: $e'));
-      }
-
-      // 3. Navigate based on choice
-      if (context.mounted) {
-        context.push('/practice/session/$sessionId?isVoice=$isVoice');
-      }
-    }
-  }
-
-  /// Voice with Daniel, or typing each shot: asked before a drill starts.
-  void _showLoggingChoice(BuildContext context, WidgetRef ref, Function(bool isVoice) onSelected) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheet) => Container(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
-        decoration: const BoxDecoration(
-          color: Color(0xFFF2F2F7),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-          border: Border(top: BorderSide(color: Color(0x40A3E635))),
-        ),
-        child: DefaultTextStyle(
-          style: Ob.textBase,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(child: Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .18), borderRadius: BorderRadius.circular(3)))),
-              const SizedBox(height: 16),
-              ObGuideRow(botAsset: ObBot.clover.idle, botLabel: 'Daniel the clover', text: 'How do you want to log shots?', size: 80, fontSize: 18),
-              const SizedBox(height: 16),
-              ObButton(
-                onPressed: () {
-                  Navigator.pop(sheet);
-                  onSelected(true);
-                },
-                height: 56,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(LucideIcons.mic, size: 18), const SizedBox(width: 8), Text('Talk to Daniel', style: Ob.label(16, weight: FontWeight.w800))]),
-              ),
-              const SizedBox(height: 10),
-              ObButton(
-                tone: ObButtonTone.dark,
-                onPressed: () {
-                  Navigator.pop(sheet);
-                  onSelected(false);
-                },
-                height: 56,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(LucideIcons.penLine, size: 18), const SizedBox(width: 8), Text('Type each shot', style: Ob.label(16, weight: FontWeight.w800))]),
-              ),
-            ],
+    final sessionId = await database.into(database.practiceSessions).insert(
+          db.PracticeSessionsCompanion.insert(
+            userId: user.uid,
+            supabaseId: drift.Value(const Uuid().v4()),
+            startTime: drift.Value(DateTime.now()),
+            sessionType: drift.Value(type),
+            drillId: drift.Value(drillId),
+            coachDrillId: drift.Value(coachDrillId),
+            targetDistance: drift.Value(targetDistance),
           ),
-        ),
+        );
+    final full = await (database.select(database.practiceSessions)..where((s) => s.id.equals(sessionId))).getSingleOrNull();
+    if (full != null) syncService.syncPracticeSession(full).catchError((e) => debugPrint('Sync error: $e'));
+    if (mounted) context.push('/practice/session/$sessionId?isVoice=$isVoice');
+  }
+
+  /// Voice with Daniel, or typing each shot: asked before any session starts.
+  Future<void> _start(String type, {String title = 'New session', int? drillId, String? coachDrillId}) async {
+    final voice = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => FoSheet(
+        title: title,
+        subtitle: 'How do you want to log your shots?',
+        children: [
+          FoList(color: Fo.sheetCard, [
+            FoRow('Talk to Daniel', tone: FoTone.green, icon: LucideIcons.mic, subtitle: 'Say each shot out loud, Daniel keeps the count', onTap: () => Navigator.pop(ctx, true)),
+            FoRow('Type each shot', tone: FoTone.blue, icon: LucideIcons.penLine, subtitle: 'Pick the club and how it went', onTap: () => Navigator.pop(ctx, false)),
+          ]),
+        ],
       ),
     );
+    if (voice == null || !mounted) return;
+    await _createSession(type, isVoice: voice, drillId: drillId, coachDrillId: coachDrillId);
   }
 
-  /// Free practice straight from the Daniel card: no need to ask how.
-  Future<void> _startFree(BuildContext context, WidgetRef ref, {required bool voice}) =>
-      _createSession(context, ref, 'FREE', isVoice: voice);
+  // ─── Notes ─────────────────────────────────────────────────────────────
+
+  Future<void> _editNote([db.YardageNote? note]) => showYardageNoteSheet(context, ref, note: note);
+
+  // ─── Page ──────────────────────────────────────────────────────────────
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final db = ref.watch(databaseProvider);
+  Widget build(BuildContext context) {
+    final database = ref.watch(databaseProvider);
     final user = ref.watch(authStateProvider).valueOrNull;
 
-    return Scaffold(
-      backgroundColor: Ob.bg,
-      body: DefaultTextStyle(
-        style: Ob.textBase,
-        child: ListView(
-          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 120),
-          children: [
-            ObTabHeader('Range', actions: [
-              ObIconButton(icon: LucideIcons.chartColumn, label: 'Practice stats', onPressed: () => context.push('/practice/analytics')),
-              ObIconButton(icon: LucideIcons.plus, label: 'Build a drill', onPressed: () => context.push('/practice/drills/new')),
-            ]).rise(),
-            const SizedBox(height: 16),
-            _danielCard(context, ref).rise(1),
-            ref.watch(assignedDrillsProvider).when(
-                  data: (assigned) => assigned.isEmpty
-                      ? const SizedBox.shrink()
-                      : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          const SizedBox(height: 24),
-                          const ObEyebrow('From your coach'),
-                          const SizedBox(height: 12),
-                          for (final a in assigned)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: _assignedCard(context, ref, a['drill'] as Map<String, dynamic>, (a['coach']?['name'] as String?) ?? 'Your coach'),
-                            ),
-                        ]),
-                  loading: () => const SizedBox.shrink(),
-                  error: (_, _) => const SizedBox.shrink(),
-                ),
-            const SizedBox(height: 24),
-            const ObEyebrow('Drills for you'),
-            const SizedBox(height: 12),
-            StreamBuilder<List<Drill>>(
-              stream: (db.select(db.drills)..where((d) => d.userId.isNull() | d.userId.equals(user?.uid ?? ''))).watch(),
-              builder: (context, snapshot) {
-                final drills = snapshot.data ?? const <Drill>[];
-                return SizedBox(
-                  height: 176,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    clipBehavior: Clip.none,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: Ob.overlay,
+      child: Scaffold(
+        backgroundColor: Ob.bg,
+        body: DefaultTextStyle(
+          style: Ob.textBase,
+          child: Stack(children: [
+            SafeArea(
+              bottom: false,
+              child: StreamBuilder<List<db.Drill>>(
+                stream: (database.select(database.drills)..where((d) => d.userId.isNull() | d.userId.equals(user?.uid ?? ''))).watch(),
+                builder: (context, snap) {
+                  final drills = snap.data ?? const <db.Drill>[];
+                  return ListView(
+                    physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                    padding: const EdgeInsets.fromLTRB(0, kFoTopBarSpace, 0, 60),
                     children: [
-                      for (final d in drills) Padding(padding: const EdgeInsets.only(right: 12), child: _drillCard(context, ref, d)),
-                      _buildOwn(context),
+                      _pad(Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Semantics(header: true, child: Text('Range', style: Fo.t(34, weight: FontWeight.w700, height: 41 / 34, spacing: -0.4))),
+                      )),
+                      const SizedBox(height: 28),
+                      _pad(_yardageBook()),
+                      const SizedBox(height: 28),
+                      _pad(_h2('Drills for you')),
+                      _drills(drills),
+                      const SizedBox(height: 28),
+                      _pad(_sessions(database, user?.uid, drills)),
                     ],
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-            const SizedBox(height: 24),
-            const ObEyebrow('Recent sessions'),
-            const SizedBox(height: 12),
-            _buildRecentSessions(db, user?.uid, context),
-          ],
+            FoTopBar(
+              // Its own back, to keep the "Back to Play" label.
+              showBack: false,
+              middle: Align(alignment: Alignment.centerLeft, child: FoRoundButton(LucideIcons.chevronLeft, 'Back to Play', () => context.pop())),
+              actions: [
+                FoRoundButton(LucideIcons.chartColumn, 'Practice stats', () => context.push('/practice/analytics')),
+                FoRoundButton(LucideIcons.plus, 'New session', () => _start('FREE')),
+              ],
+            ),
+          ]),
         ),
       ),
     );
   }
 
-  Widget _danielCard(BuildContext context, WidgetRef ref) {
-    return ObHeroCard(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ObGuideRow(botAsset: ObBot.clover.idle, botLabel: 'Daniel the clover', text: 'Tell me every shot. I’ll keep the count.', size: 92, fontSize: 18, maxBubble: 226),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: Container(height: 60, color: Ob.bg.withValues(alpha: .55), child: const ExcludeSemantics(child: VoiceBeam(state: OrbState.idle, scale: .6))),
-          ),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(
-              flex: 13,
-              child: ObButton(
-                onPressed: () => _startFree(context, ref, voice: true),
-                height: 52,
-                padding: EdgeInsets.zero,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(LucideIcons.mic, size: 18), const SizedBox(width: 8), Text('Talk to Daniel', style: Ob.label(16, weight: FontWeight.w800))]),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 10,
-              child: ObButton(
-                tone: ObButtonTone.dark,
-                onPressed: () => _startFree(context, ref, voice: false),
-                height: 52,
-                padding: EdgeInsets.zero,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(LucideIcons.penLine, size: 17), const SizedBox(width: 8), Text('Type it', style: Ob.label(16, weight: FontWeight.w800))]),
-              ),
-            ),
-          ]),
-        ],
-      ),
-    );
-  }
+  Widget _pad(Widget child) => Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: child);
 
-  Widget _assignedCard(BuildContext context, WidgetRef ref, Map<String, dynamic> drill, String coachName) {
-    final minutes = drill['duration_minutes'];
-    final difficulty = (drill['difficulty'] as String?) ?? '';
-    return ObCard(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(children: [
-            Transform.translate(offset: const Offset(-8, 0), child: BotImage(ObBot.star.idle, size: 52, semanticLabel: 'Your coach')),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('$coachName set this', style: Ob.body(12, weight: FontWeight.w600, color: Ob.creamA(.6))),
-                Text((drill['name'] as String?) ?? 'Drill', style: Ob.display(23, height: 1.1)),
-              ]),
+  Widget _h2(String text, {String? link, VoidCallback? onLink}) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Expanded(child: Semantics(header: true, child: Text(text, style: Fo.t(22, weight: FontWeight.w700, height: 28 / 22, spacing: -0.2)))),
+          if (link != null)
+            Semantics(
+              button: true,
+              label: link,
+              excludeSemantics: true,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onLink,
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(link, style: Fo.t(17, color: Fo.green))),
+              ),
             ),
-          ]),
-          if ((drill['description'] as String?)?.isNotEmpty ?? false) ...[
-            const SizedBox(height: 10),
-            Text(drill['description'] as String, style: Ob.body(14, height: 1.45, color: Ob.creamA(.72))),
-          ],
-          const SizedBox(height: 14),
-          Row(children: [
-            if (minutes != null) ObChip('$minutes min'),
-            if (difficulty.isNotEmpty) ...[const SizedBox(width: 6), ObChip(_titleCase(difficulty))],
+        ]),
+      );
+
+  Widget _card({required Widget child, EdgeInsets padding = EdgeInsets.zero}) => ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Container(color: Ob.cardFill, padding: padding, child: child),
+      );
+
+  // ─── Yardage book ──────────────────────────────────────────────────────
+
+  Widget _yardageBook() {
+    final carries = ref.watch(carriesProvider).valueOrNull ?? const Carries([], 0);
+    final notes = ref.watch(yardageNotesProvider).valueOrNull ?? const <db.YardageNote>[];
+    final metres = ref.watch(unitFormatterProvider).units == 'Meters';
+    final shown = _allNotes ? notes : notes.take(3).toList();
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _h2('Yardage book', link: notes.length > 3 ? (_allNotes ? 'Show less' : 'See all') : null, onLink: () => setState(() => _allNotes = !_allNotes)),
+      _card(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            Text('My carries', style: Fo.t(15, weight: FontWeight.w600, height: 20 / 15)),
             const Spacer(),
-            ObButton(
-              onPressed: () => _startSession(context, ref, 'COACH_DRILL', coachDrillId: drill['id']),
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Text('Start', style: Ob.label(15, weight: FontWeight.w800)),
-            ),
+            if (carries.sessions > 0) Text('From ${carries.sessions} range session${carries.sessions == 1 ? '' : 's'}', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
           ]),
-        ],
+          const SizedBox(height: 12),
+          if (carries.clubs.isEmpty)
+            Text('Log a range session and your average carry with each club shows up here.', style: Fo.t(15, color: Fo.sec, height: 20 / 15))
+          else
+            for (var i = 0; i < carries.clubs.length; i += 3) ...[
+              if (i > 0) const SizedBox(height: 8),
+              Row(children: [
+                for (var j = i; j < i + 3; j++) ...[
+                  if (j > i) const SizedBox(width: 8),
+                  Expanded(child: j < carries.clubs.length ? _carry(carries.clubs[j], metres) : const SizedBox()),
+                ],
+              ]),
+            ],
+        ]),
+      ),
+      if (shown.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        _card(child: Column(children: [for (var i = 0; i < shown.length; i++) _noteRow(shown[i], last: i == shown.length - 1)])),
+      ],
+      const SizedBox(height: 10),
+      FoPill(label: 'New note', icon: LucideIcons.plus, background: Fo.tint, foreground: Fo.green, onTap: () => _editNote()),
+    ]);
+  }
+
+  Widget _carry(ClubCarry c, bool metres) {
+    final value = (metres ? c.yards * 0.9144 : c.yards).round();
+    final unit = metres ? 'm' : 'yd';
+    final name = c.club == 'Pitching wedge' ? 'P wedge' : c.club;
+    return Semantics(
+      label: '${c.club}, $value ${metres ? 'metres' : 'yards'}, from ${c.shots} shots',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(color: Fo.track, borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+          Text.rich(
+            TextSpan(children: [
+              TextSpan(text: '$value', style: Fo.t(20, weight: FontWeight.w700, height: 25 / 20)),
+              TextSpan(text: ' $unit', style: Fo.t(13, weight: FontWeight.w600, color: Fo.sec)),
+            ]),
+            maxLines: 1,
+          ),
+        ]),
       ),
     );
   }
 
-  Widget _drillCard(BuildContext context, WidgetRef ref, Drill drill) {
+  Widget _noteRow(db.YardageNote n, {required bool last}) {
+    final course = n.courseName;
+    final when = _when(n.updatedAt);
     return Semantics(
       button: true,
-      label: '${drill.name}, ${drill.durationMinutes} minutes',
-      child: GestureDetector(
-        onTap: () => _startSession(context, ref, 'DRILL', drillId: drill.id),
-        child: Container(
-          width: 206,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(24), border: Border.all(color: const Color(0x0FFFFFFF))),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                ObChip(_titleCase(drill.difficulty)),
-                const Spacer(),
-                Container(width: 34, height: 34, decoration: const BoxDecoration(color: Ob.lime, shape: BoxShape.circle), child: const Icon(LucideIcons.play, size: 14, color: Ob.ink)),
-              ]),
-              const SizedBox(height: 10),
-              Text(drill.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Ob.display(21, height: 1.1)),
-              const Spacer(),
-              Text('${drill.durationMinutes} min · ${drill.description}', maxLines: 2, overflow: TextOverflow.ellipsis, style: Ob.body(12, color: Ob.creamA(.58))),
-            ],
-          ),
+      label: '${n.title}, $when. ${n.body}',
+      hint: 'Edit note',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: () => _editNote(n),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 16),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: course != null
+                  ? FoCrest(course, size: 36, radius: 10)
+                  : Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(color: _tileOrange, borderRadius: BorderRadius.circular(10)),
+                      child: const Icon(LucideIcons.crosshair, size: 18, color: Colors.white),
+                    ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(0, 11, 16, 11),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: last ? Colors.transparent : Fo.sep))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                    Expanded(child: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17))),
+                    const SizedBox(width: 8),
+                    Text(when, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                  ]),
+                  const SizedBox(height: 1),
+                  Text(n.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+                ]),
+              ),
+            ),
+          ]),
         ),
       ),
     );
   }
 
-  Widget _buildOwn(BuildContext context) => Semantics(
-        button: true,
-        label: 'Build your own drill',
-        child: GestureDetector(
-          onTap: () => context.push('/practice/drills/new'),
-          child: Container(
-            width: 150,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white.withValues(alpha: .16), width: 2)),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(LucideIcons.plus, size: 22, color: Ob.creamA(.72)),
-              const SizedBox(height: 8),
-              Text('Build your own', style: Ob.label(14).copyWith(color: Ob.creamA(.72))),
-            ]),
+  // ─── Drills ────────────────────────────────────────────────────────────
+
+  /// What a drill works on and its colours. The shipped drills are all filed
+  /// as "General", so their kind comes from what each one is.
+  static (String, Color, Color, IconData) _kind(db.Drill d) {
+    final n = d.name.toLowerCase();
+    if (d.isCustom || d.userId != null) return ('Your drill', Fo.green, Fo.green, LucideIcons.penLine);
+    if (n.contains('putt')) return ('Putting', Fo.blue, _tileBlue, LucideIcons.circleDot);
+    if (n.contains('bunker')) return ('Bunkers', Fo.violet, const Color(0xFFAF52DE), LucideIcons.waves);
+    if (n.contains('chip') || n.contains('clock')) return ('Short game', Fo.orange, _tileOrange, LucideIcons.flag);
+    return ('Full swing', Fo.green, Fo.green, LucideIcons.target);
+  }
+
+  static String _level(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1).toLowerCase();
+
+  Widget _drills(List<db.Drill> drills) {
+    final assigned = ref.watch(assignedDrillsProvider).valueOrNull ?? const <Map<String, dynamic>>[];
+    final cards = <Widget>[
+      for (final a in assigned)
+        () {
+          final d = a['drill'] as Map<String, dynamic>;
+          final coach = (a['coach']?['name'] as String?) ?? 'your coach';
+          final name = (d['name'] as String?) ?? 'Drill';
+          return _drillCard(
+            kind: 'From $coach',
+            kindColor: Fo.green,
+            tile: Fo.green,
+            icon: LucideIcons.userRound,
+            level: _level((d['difficulty'] as String?) ?? ''),
+            name: name,
+            desc: (d['description'] as String?) ?? '',
+            minutes: (d['duration_minutes'] as num?)?.toInt(),
+            onStart: () => _start('COACH_DRILL', title: name, coachDrillId: d['id'] as String?),
+          );
+        }(),
+      for (final d in drills)
+        () {
+          final (kind, kindColor, tile, icon) = _kind(d);
+          return _drillCard(
+            kind: kind,
+            kindColor: kindColor,
+            tile: tile,
+            icon: icon,
+            level: _level(d.difficulty),
+            name: d.name,
+            desc: d.description,
+            minutes: d.durationMinutes,
+            onStart: () => _start('DRILL', title: d.name, drillId: d.id),
+          );
+        }(),
+      _buildOwn(),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < cards.length; i++) ...[if (i > 0) const SizedBox(width: 12), cards[i]],
+        ]),
+      ),
+    );
+  }
+
+  Widget _drillCard({
+    required String kind,
+    required Color kindColor,
+    required Color tile,
+    required IconData icon,
+    required String level,
+    required String name,
+    required String desc,
+    required int? minutes,
+    required VoidCallback onStart,
+  }) {
+    return Semantics(
+      container: true,
+      label: '$kind, $name${level.isEmpty ? '' : ', $level'}${minutes == null ? '' : ', $minutes minutes'}',
+      child: Container(
+        width: 260,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(22)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: tile, borderRadius: BorderRadius.circular(11)),
+              child: Icon(icon, size: 20, color: Colors.white),
+            ),
+            const Spacer(),
+            if (level.isNotEmpty)
+              Container(
+                height: 24,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: Fo.track, borderRadius: BorderRadius.circular(12)),
+                child: Text(level, style: Fo.t(13, weight: FontWeight.w600, color: Fo.sec, height: 18 / 13)),
+              ),
+          ]),
+          const SizedBox(height: 14),
+          ExcludeSemantics(child: Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(13, weight: FontWeight.w600, color: kindColor, height: 18 / 13))),
+          ExcludeSemantics(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Fo.t(22, weight: FontWeight.w700, height: 28 / 22, spacing: -0.2))),
+          const SizedBox(height: 4),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis, style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
           ),
+          const Spacer(),
+          Container(height: 1, margin: const EdgeInsets.only(top: 14, bottom: 12), color: Fo.sep),
+          Row(children: [
+            if (minutes != null) ...[
+              Icon(LucideIcons.clock, size: 16, color: Fo.sec),
+              const SizedBox(width: 5),
+              ExcludeSemantics(child: Text('$minutes min', style: Fo.t(15, color: Fo.sec, height: 20 / 15))),
+            ],
+            const Spacer(),
+            FoPress(
+              onTap: onStart,
+              label: 'Start $name',
+              child: Container(
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: Fo.green, borderRadius: BorderRadius.circular(16)),
+                child: Text('Start', style: Fo.t(15, weight: FontWeight.w600, color: _onAccent)),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildOwn() => FoPress(
+        onTap: () => context.push('/practice/drills/new'),
+        label: 'Build your own drill',
+        child: Container(
+          width: 170,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Fo.tint, borderRadius: BorderRadius.circular(22)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(color: Fo.green, shape: BoxShape.circle),
+              child: Icon(LucideIcons.plus, size: 22, color: _onAccent),
+            ),
+            const SizedBox(height: 12),
+            Text('Build a drill', style: Fo.t(17, weight: FontWeight.w600, color: Fo.green, height: 22 / 17)),
+            const SizedBox(height: 2),
+            Text('Your own steps and targets', textAlign: TextAlign.center, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+          ]),
         ),
       );
 
-  String _titleCase(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1).toLowerCase();
+  // ─── Recent sessions ───────────────────────────────────────────────────
 
-  Widget _buildRecentSessions(AppDatabase db, String? userId, BuildContext context) {
-    if (userId == null) return const SizedBox();
-    return StreamBuilder<List<PracticeSession>>(
-      stream: (db.select(db.practiceSessions)
-            ..where((s) => s.userId.equals(userId) & s.endTime.isNotNull())
-            ..orderBy([(t) => drift.OrderingTerm.desc(t.startTime)])
-            ..limit(8))
+  Widget _sessions(db.AppDatabase database, String? uid, List<db.Drill> drills) {
+    if (uid == null) return const SizedBox();
+    return StreamBuilder<List<db.PracticeSession>>(
+      stream: (database.select(database.practiceSessions)
+            ..where((s) => s.userId.equals(uid) & s.endTime.isNotNull())
+            ..orderBy([(t) => drift.OrderingTerm.desc(t.startTime)]))
           .watch(),
-      builder: (context, snapshot) {
-        final list = snapshot.data ?? const <PracticeSession>[];
-        if (list.isEmpty) {
-          return ObCard(child: Text('Finished sessions show up here, with Daniel’s notes.', style: Ob.body(14, color: Ob.creamA(.62))));
-        }
-        return ObCard(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(children: [
-            for (var i = 0; i < list.length; i++) ...[
-              if (i > 0) const ObHair(),
-              _sessionRow(context, list[i]),
-            ],
-          ]),
-        );
+      builder: (context, snap) {
+        final list = snap.data ?? const <db.PracticeSession>[];
+        final shown = _allSessions ? list : list.take(5).toList();
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _h2('Recent sessions', link: list.length > 5 ? (_allSessions ? 'Show less' : 'See all ${list.length}') : null, onLink: () => setState(() => _allSessions = !_allSessions)),
+          if (list.isEmpty)
+            _card(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Sessions you finish show up here, with every ball you logged.', style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+                const SizedBox(height: 12),
+                FoPill(label: 'Start a session', height: 44, fontSize: 15, background: Fo.green, foreground: _onAccent, onTap: () => _start('FREE')),
+              ]),
+            )
+          else
+            _card(child: Column(children: [for (var i = 0; i < shown.length; i++) _sessionRow(shown[i], drills, last: i == shown.length - 1)])),
+        ]);
       },
     );
   }
 
-  Widget _sessionRow(BuildContext context, PracticeSession session) {
-    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-    final type = switch (session.sessionType) { 'FREE' => 'Free practice', 'DRILL' => 'Drill', 'COACH_DRILL' => 'Coach’s drill', final t => t };
+  Widget _sessionRow(db.PracticeSession s, List<db.Drill> drills, {required bool last}) {
+    final title = switch (s.sessionType) {
+      'DRILL' => drills.where((d) => d.id == s.drillId).firstOrNull?.name ?? 'Drill',
+      'COACH_DRILL' => 'Coach’s drill',
+      _ => 'Free practice',
+    };
+    final mins = s.endTime!.difference(s.startTime).inMinutes;
+    final sub = '${s.totalBalls} ball${s.totalBalls == 1 ? '' : 's'} · ${mins < 1 ? 'under a minute' : '$mins min'}';
     return Semantics(
       button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => context.push('/practice/summary/${session.id}'),
+      label: '${DateFormat('EEEE d MMMM').format(s.startTime)}, $title, $sub',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: () => context.push('/practice/summary/${s.id}'),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.only(left: 16),
           child: Row(children: [
-            Container(
+            SizedBox(
               width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: .06), borderRadius: BorderRadius.circular(12)),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text(months[session.startTime.month - 1], style: Ob.label(10, weight: FontWeight.w800).copyWith(color: Ob.creamA(.55))),
-                Text('${session.startTime.day}', style: Ob.display(17, height: 1)),
+              child: Column(children: [
+                Text(DateFormat('MMM').format(s.startTime), style: Fo.t(12, weight: FontWeight.w600, color: _warn, height: 14 / 12)),
+                Text('${s.startTime.day}', style: Fo.t(20, weight: FontWeight.w600, height: 24 / 20)),
               ]),
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(type, style: Ob.body(15, weight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text('${session.totalBalls} balls · ${_formatDuration(session.endTime!.difference(session.startTime))}', style: Ob.body(12, color: Ob.creamA(.55))),
-              ]),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 62),
+                padding: const EdgeInsets.only(right: 16),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: last ? Colors.transparent : Fo.sep))),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(17, height: 22 / 17)),
+                      const SizedBox(height: 1),
+                      Text(sub, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(LucideIcons.chevronRight, size: 16, color: Fo.chev),
+                ]),
+              ),
             ),
-            Icon(LucideIcons.chevronRight, size: 18, color: Ob.creamA(.4)),
           ]),
         ),
       ),
     );
   }
+}
 
-  String _formatDuration(Duration d) {
-    if (d.inMinutes < 1) return '${d.inSeconds}s';
-    return '${d.inMinutes} min';
+/// Opens the note editor: a new note, or [note] to edit. [onSaved] hears the
+/// title and text once it is written (the session summary keeps a copy).
+Future<void> showYardageNoteSheet(BuildContext context, WidgetRef ref, {db.YardageNote? note, void Function(String title, String body)? onSaved}) async {
+  final rounds = ref.read(roundsProvider).valueOrNull ?? const <db.Round>[];
+  final played = <String>[];
+  for (final r in [...rounds]..sort((a, b) => b.playedAt.compareTo(a.playedAt))) {
+    if (!played.contains(r.courseName)) played.add(r.courseName);
+  }
+  if (note?.courseName != null && !played.contains(note!.courseName)) played.insert(0, note.courseName!);
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _NoteSheet(note: note, courses: played, onSaved: onSaved),
+  );
+}
+
+/// Writing or editing a yardage book note: what it's about (your swing, or a
+/// course and maybe a hole), a title and the note itself.
+class _NoteSheet extends ConsumerStatefulWidget {
+  const _NoteSheet({required this.note, required this.courses, this.onSaved});
+  final db.YardageNote? note;
+  final List<String> courses;
+  final void Function(String title, String body)? onSaved;
+
+  @override
+  ConsumerState<_NoteSheet> createState() => _NoteSheetState();
+}
+
+class _NoteSheetState extends ConsumerState<_NoteSheet> {
+  late bool _aboutCourse = widget.note?.courseName != null;
+  late String? _course = widget.note?.courseName ?? widget.courses.firstOrNull;
+  late int? _hole = widget.note?.hole;
+  // A title that is just the automatic one ("Karen · Hole 7") starts empty,
+  // so it keeps following the course and hole.
+  late final _title = TextEditingController(text: widget.note == null || widget.note!.title == _autoTitle ? '' : widget.note!.title);
+  late final _body = TextEditingController(text: widget.note?.body ?? '');
+  bool _confirmDelete = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  String? get _autoTitle {
+    if (!_aboutCourse || _course == null) return null;
+    return _hole == null ? _shortClub(_course!) : '${_shortClub(_course!)} · Hole $_hole';
+  }
+
+  bool get _canSave => _body.text.trim().isNotEmpty && (_title.text.trim().isNotEmpty || _autoTitle != null);
+
+  // Close first, then write: the sheet is popped exactly once, even if it
+  // is already being dragged away when the write would have finished.
+  Future<void> _save() async {
+    final title = _title.text.trim().isNotEmpty ? _title.text.trim() : _autoTitle!;
+    final notes = ref.read(yardageNotesServiceProvider);
+    final existing = widget.note;
+    final body = _body.text.trim();
+    final course = _aboutCourse ? _course : null;
+    final hole = _aboutCourse ? _hole : null;
+    final onSaved = widget.onSaved;
+    _close();
+    final saved = title.length > 80 ? title.substring(0, 80) : title;
+    await notes.save(existing: existing, title: saved, body: body, courseName: course, hole: hole);
+    onSaved?.call(saved, body);
+  }
+
+  Future<void> _delete() async {
+    if (!_confirmDelete) {
+      setState(() => _confirmDelete = true);
+      return;
+    }
+    final notes = ref.read(yardageNotesServiceProvider);
+    final note = widget.note!;
+    _close();
+    await notes.delete(note);
+  }
+
+  void _close() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final route = ModalRoute.of(context);
+    if (route != null && route.isCurrent) Navigator.of(context).pop();
+  }
+
+  Widget _label(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+        child: Text(t, style: Fo.t(13, weight: FontWeight.w600, color: Fo.sec, height: 18 / 13)),
+      );
+
+  Widget _chip({required bool selected, required String label, required VoidCallback onTap, Widget? leading, String? semantics}) => FoPress(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        label: semantics ?? label,
+        child: Container(
+          height: 36,
+          constraints: const BoxConstraints(minWidth: 36),
+          padding: EdgeInsets.only(left: leading == null ? 12 : 5, right: 12),
+          decoration: BoxDecoration(
+            color: selected ? Fo.tint : Fo.sheetCard,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: selected ? Fo.green : Colors.transparent, width: 1.5),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+            if (leading != null) ...[leading, const SizedBox(width: 6)],
+            Text(label, style: Fo.t(15, weight: selected ? FontWeight.w600 : FontWeight.w400, color: selected ? Fo.green : null)),
+          ]),
+        ),
+      );
+
+  Widget _field(TextEditingController c, String hint, {int minLines = 1, int maxLines = 1, int maxLength = 80}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(color: Fo.sheetCard, borderRadius: BorderRadius.circular(12)),
+        child: TextField(
+          controller: c,
+          onChanged: (_) => setState(() {}),
+          minLines: minLines,
+          maxLines: maxLines,
+          maxLength: maxLength,
+          cursorColor: Fo.green,
+          textCapitalization: TextCapitalization.sentences,
+          style: Fo.t(17, height: 22 / 17),
+          decoration: InputDecoration(
+            isCollapsed: true,
+            border: InputBorder.none,
+            counterText: '',
+            hintText: hint,
+            hintStyle: Fo.t(17, color: Fo.sec, height: 22 / 17),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.note != null;
+    return FoSheet(
+      title: editing ? 'Edit note' : 'New note',
+      subtitle: 'For your next round or range session.',
+      footer: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Opacity(
+          opacity: _canSave ? 1 : .4,
+          child: FoPill(label: 'Save', background: Fo.green, foreground: _onAccent, onTap: _canSave ? _save : null),
+        ),
+        if (editing) ...[
+          const SizedBox(height: 10),
+          FoPill(label: _confirmDelete ? 'Tap again to delete' : 'Delete note', background: Fo.fill, foreground: _destructive, onTap: _delete),
+        ],
+      ]),
+      children: [
+        FoSegmented<bool>(
+          options: const [(false, 'Swing or range'), (true, 'A course')],
+          selected: _aboutCourse,
+          onChanged: (v) => setState(() => _aboutCourse = v),
+        ),
+        if (_aboutCourse) ...[
+          _label('Course'),
+          if (widget.courses.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text('Courses you’ve played show up here.', style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+            )
+          else
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final c in widget.courses.take(8))
+                _chip(
+                  selected: c == _course,
+                  label: _shortClub(c),
+                  semantics: c,
+                  leading: FoCrest(c, size: 26, radius: 13),
+                  onTap: () => setState(() => _course = c),
+                ),
+            ]),
+          if (widget.courses.isNotEmpty) ...[
+            _label('Hole'),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                children: [
+                  _chip(selected: _hole == null, label: 'Whole course', onTap: () => setState(() => _hole = null)),
+                  for (var h = 1; h <= 18; h++) ...[
+                    const SizedBox(width: 6),
+                    _chip(selected: _hole == h, label: '$h', semantics: 'Hole $h', onTap: () => setState(() => _hole = h)),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+        _label('Title'),
+        _field(_title, _autoTitle ?? 'Pulled irons'),
+        _label('Note'),
+        _field(_body, _aboutCourse ? 'Wind comes off the left, take one more club.' : 'What fixed it, and how it went after.', minLines: 3, maxLines: 6, maxLength: 1000),
+      ],
+    );
   }
 }

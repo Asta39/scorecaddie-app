@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'ob_color.dart';
 import 'ob_glass.dart';
+
+export 'ob_color.dart';
 
 /// Design tokens for the onboarding flow (splash → intro → sign-in → setup).
 ///
@@ -15,20 +18,32 @@ class Ob {
   // Apple light (iOS grouped style): a light grey page, white cells, black
   // labels with grey secondary text. The brand green replaces the old lime
   // so it reads as text on white (5:1) and carries white text as a fill.
-  static const bg = Color(0xFFF2F2F7); // systemGroupedBackground
-  static const cream = Color(0xFF000000); // label
-  static const lime = Color(0xFF3F7D0F); // brand green, AA on white
-  static const ink = Color(0xFFFFFFFF); // text on brand green
-  static const warn = Color(0xFFC2410C); // orange that reads on white
-  static const dotGrey = Color(0xFFC7C7CC);
-  static const roleFill = Color(0xFFFFFFFF); // hero cards are plain white
-  static const cardFill = Color(0xFFFFFFFF); // secondarySystemGroupedBackground
-  static const field = Color(0x0F767680); // tertiarySystemFill
-  static const fieldBorder = Color(0x1F3C3C43);
-  static const hairline = Color(0x2E3C3C43); // separator
+  //
+  // Each token has a dark value too (iOS dark grouped style: a black page,
+  // #1C1C1E cells, white labels). Which one draws follows the phone's
+  // appearance; see [ObAppearance]. The green goes brighter in dark so it
+  // still reads as text, and text on green goes dark to keep its contrast.
+  static const bg = ObColor(Color(0xFFF2F2F7), Color(0xFF000000)); // systemGroupedBackground
+  static const cream = ObColor(Color(0xFF000000), Color(0xFFFFFFFF)); // label
+  static const lime = ObColor(Color(0xFF3F7D0F), Color(0xFF6BBF3A)); // brand green, AA on white / on #1C1C1E
+  static const ink = ObColor(Color(0xFFFFFFFF), Color(0xFF0B1A02)); // text on brand green
+  static const warn = ObColor(Color(0xFFC2410C), Color(0xFFFF7A45)); // orange that reads on the cell colour
+  static const dotGrey = ObColor(Color(0xFFC7C7CC), Color(0xFF48484A));
+  static const roleFill = ObColor(Color(0xFFFFFFFF), Color(0xFF1C1C1E)); // hero cards
+  static const cardFill = ObColor(Color(0xFFFFFFFF), Color(0xFF1C1C1E)); // secondarySystemGroupedBackground
+  static const field = ObColor(Color(0x0F767680), Color(0x3D767680)); // tertiarySystemFill
+  static const fieldBorder = ObColor(Color(0x1F3C3C43), Color(0x33545458));
+  static const hairline = ObColor(Color(0x2E3C3C43), Color(0xA6545458)); // separator
 
-  /// Secondary text and tints: iOS label colours are black at reduced opacity.
-  static Color creamA(double a) => const Color(0xFF3C3C43).withValues(alpha: (a * 1.05).clamp(0, 1));
+  /// Secondary text and tints: iOS label colours are black (light) or a
+  /// cool white (dark) at reduced opacity.
+  static Color creamA(double a) => (ObAppearance.isDark ? const Color(0xFFEBEBF5) : const Color(0xFF3C3C43)).withValues(alpha: (a * 1.05).clamp(0, 1));
+
+  /// Destructive text, such as Sign out (iOS systemRed).
+  static const destructive = ObColor(Color(0xFFDC2626), Color(0xFFFF453A));
+
+  /// A gain, such as a handicap coming down (iOS systemGreen, readable).
+  static const gain = ObColor(Color(0xFF15803D), Color(0xFF30D158));
 
   /// The platform UI font: Roboto on Android; iOS has no Roboto, so it falls
   /// back to the system font (SF Pro). Named so tests can load a stand-in.
@@ -81,13 +96,13 @@ class Ob {
   /// Section headers: grey capitals, as in iOS grouped lists.
   static TextStyle eyebrow() => body(13, weight: FontWeight.w400, color: creamA(.6), letterSpacing: 0.2);
 
-  static const overlay = SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.dark,
-    statusBarBrightness: Brightness.light,
-    systemNavigationBarColor: bg,
-    systemNavigationBarIconBrightness: Brightness.dark,
-  );
+  static SystemUiOverlayStyle get overlay => SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: ObAppearance.isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: ObAppearance.isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: bg,
+        systemNavigationBarIconBrightness: ObAppearance.isDark ? Brightness.light : Brightness.dark,
+      );
 }
 
 /// The prototype's easing curves, by name.
@@ -200,17 +215,17 @@ class _ObButtonState extends State<ObButton> {
         grad = const [Color(0xFF36700B), Color(0xFF4A8A14)];
         edge = const Color(0xFF326A0A);
         highlight = Colors.white.withValues(alpha: 0.25);
-        textColor = Ob.ink;
+        textColor = Colors.white; // the fill is deep green in both appearances
       case ObButtonTone.dark:
         grad = const [Color(0xFFFFFFFF), Color(0xFFF2F2F7)];
         edge = widget.selected ? Ob.lime : const Color(0xFF2F4A39);
         highlight = Colors.white.withValues(alpha: 0.08);
         textColor = widget.selected ? Ob.lime : Ob.cream;
       case ObButtonTone.light:
-        // A plain white button with dark text (Ob.ink is white in this theme).
-        grad = const [Color(0xFFFFFFFF), Color(0xFFF7F7FA)];
-        edge = const Color(0x2E3C3C43);
-        highlight = Colors.white.withValues(alpha: 0.9);
+        // A plain button in the cell colour with label-coloured text.
+        grad = const [ObColor(Color(0xFFFFFFFF), Color(0xFF2C2C2E)), ObColor(Color(0xFFF7F7FA), Color(0xFF3A3A3C))];
+        edge = const ObColor(Color(0x2E3C3C43), Color(0x33FFFFFF));
+        highlight = Colors.white.withValues(alpha: ObAppearance.isDark ? 0.08 : 0.9);
         textColor = Ob.cream;
     }
 
@@ -218,8 +233,8 @@ class _ObButtonState extends State<ObButton> {
     if (!enabled && widget.tone == ObButtonTone.lime) {
       // Disabled primary actions stay flat.
       decoration = BoxDecoration(
-        color: const Color(0x14767680),
-        border: Border.all(color: const Color(0x0A000000)),
+        color: const ObColor(Color(0x14767680), Color(0x3D767680)),
+        border: Border.all(color: const ObColor(Color(0x0A000000), Color(0x14FFFFFF))),
         borderRadius: r,
       );
     } else {
@@ -267,7 +282,7 @@ class _ObButtonState extends State<ObButton> {
       body = ObGlass(
         radius: widget.radius,
         shadow: !_down,
-        tint: _down ? const Color(0xE6E5E5EA) : null,
+        tint: _down ? const ObColor(Color(0xE6E5E5EA), Color(0xE63A3A3C)) : null,
         child: Container(
           height: widget.height,
           width: widget.width,

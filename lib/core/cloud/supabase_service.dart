@@ -5,6 +5,7 @@ import '../database/database.dart' as db;
 import '../../providers/app_providers.dart';
 import 'package:drift/drift.dart' as drift;
 import 'api_service.dart';
+import '../config/app_config.dart';
 
 final supabaseServiceProvider = Provider<SupabaseService>((ref) {
   return SupabaseService(ref);
@@ -131,11 +132,13 @@ class SupabaseService {
 
     debugPrint('SUPABASE: Updating status to $status');
 
-    // 1. Sync to Supabase User table
-    await _client
-        .from('User')
-        .update({'providerStatus': status})
-        .eq('id', user.id);
+    // 1. Sync to Supabase User table (not in demo mode: nothing leaves the phone)
+    if (!AppConfig.demoMode) {
+      await _client
+          .from('User')
+          .update({'providerStatus': status})
+          .eq('id', user.id);
+    }
 
     // 2. Sync to local DB (UserProfiles)
     await _db.updateProfile(user.id, db.UserProfilesCompanion(

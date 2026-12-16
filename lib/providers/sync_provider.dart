@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
 import 'app_providers.dart';
+import '../core/config/app_config.dart';
+import '../core/database/demo_seed.dart';
 
 class SyncController extends StateNotifier<AsyncValue<void>> {
   final Ref ref;
@@ -53,6 +55,28 @@ class SyncController extends StateNotifier<AsyncValue<void>> {
       return;
     }
     _isSyncing = true;
+    if (AppConfig.demoMode) {
+      // Demo mode never talks to the server; fill the phone with sample data
+      // for whoever is signed in instead (a no-op once seeded).
+      try {
+        final uid = ref.read(authStateProvider).valueOrNull?.id;
+        if (uid != null) {
+          await seedDemoData(
+            ref.read(databaseProvider),
+            uid,
+            // Official ratings: a read, so it's safe in demo mode.
+            prepare: () => ref.read(syncServiceProvider).pullKguData(),
+          );
+        }
+        state = const AsyncValue.data(null);
+      } catch (e, st) {
+        debugPrint('DEMO SEED ERROR: $e');
+        state = AsyncValue.error(e, st);
+      } finally {
+        _isSyncing = false;
+      }
+      return;
+    }
     final syncService = ref.read(syncServiceProvider);
     state = const AsyncValue.loading();
     try {

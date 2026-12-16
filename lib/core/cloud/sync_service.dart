@@ -11,6 +11,7 @@ import '../../providers/app_providers.dart';
 import 'api_service.dart';
 import 'supabase_storage_service.dart';
 import '../utils/whs_engine.dart';
+import '../config/app_config.dart';
 
 class SyncService {
   final db.AppDatabase _database;
@@ -45,7 +46,7 @@ class SyncService {
   }
 
   Future<void> syncProfile(db.UserProfile profile) async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
     
     String? avatarUrl = profile.avatarUrl;
     if (avatarUrl != null && avatarUrl.isNotEmpty && !avatarUrl.startsWith('http')) {
@@ -110,7 +111,7 @@ class SyncService {
   }
 
   Future<void> syncAllPending() async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
 
     await pullProfile();
     await pullProviders();
@@ -127,6 +128,7 @@ class SyncService {
     }
     // Restore rounds from cloud for cross-device continuity
     await pullRounds();
+    await syncYardageNotes();
 
     // 2. Migrate to PostgreSQL
     final profile = await _database.getProfile(_uid);
@@ -488,7 +490,7 @@ class SyncService {
     int? teeId,
     double? handicapBefore,
   }) async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
 
     // 1. Get Tee data for WHS calculations
     db.Tee? tee;
@@ -595,7 +597,7 @@ class SyncService {
   }
 
   Future<void> syncPracticeSession(db.PracticeSession session) async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
     try {
       final supabase = Supabase.instance.client;
       await supabase.from('PracticeSession').upsert({
@@ -616,7 +618,7 @@ class SyncService {
   }
 
   Future<void> syncPracticeShot(db.PracticeShot shot) async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
     try {
       final supabase = Supabase.instance.client;
       await supabase.from('PracticeShot').upsert({
@@ -636,6 +638,65 @@ class SyncService {
     }
   }
 
+  /// Yardage book notes, both ways: first push what changed on this phone
+  /// (new, edited, deleted), then take what other phones wrote. A note this
+  /// phone had synced that the server no longer has was deleted elsewhere.
+  Future<void> syncYardageNotes() async {
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
+    final uid = _uid;
+    final t = _database.yardageNotes;
+    try {
+      final supabase = Supabase.instance.client;
+      final pending = await (_database.select(t)..where((n) => n.userId.equals(uid) & n.synced.equals(false))).get();
+      for (final n in pending) {
+        if (n.deleted) {
+          await supabase.from('yardage_notes').delete().eq('id', n.supabaseId);
+          await (_database.delete(t)..where((x) => x.id.equals(n.id))).go();
+        } else {
+          await supabase.from('yardage_notes').upsert({
+            'id': n.supabaseId,
+            'user_id': uid,
+            'title': n.title,
+            'body': n.body,
+            'course_name': n.courseName,
+            'hole': n.hole,
+            'created_at': n.createdAt.toUtc().toIso8601String(),
+            'updated_at': n.updatedAt.toUtc().toIso8601String(),
+          }, onConflict: 'id');
+          await (_database.update(t)..where((x) => x.id.equals(n.id) & x.updatedAt.equals(n.updatedAt))).write(const db.YardageNotesCompanion(synced: drift.Value(true)));
+        }
+      }
+
+      final List<dynamic> remote = await supabase.from('yardage_notes').select().eq('user_id', uid);
+      final remoteIds = <String>{};
+      for (final r in remote) {
+        final id = r['id'] as String;
+        remoteIds.add(id);
+        final updated = DateTime.parse(r['updated_at'] as String).toLocal();
+        final row = db.YardageNotesCompanion(
+          userId: drift.Value(uid),
+          supabaseId: drift.Value(id),
+          title: drift.Value(r['title'] as String),
+          body: drift.Value(r['body'] as String),
+          courseName: drift.Value(r['course_name'] as String?),
+          hole: drift.Value((r['hole'] as num?)?.toInt()),
+          createdAt: drift.Value(DateTime.parse(r['created_at'] as String).toLocal()),
+          updatedAt: drift.Value(updated),
+          synced: const drift.Value(true),
+        );
+        final local = await (_database.select(t)..where((n) => n.supabaseId.equals(id))).getSingleOrNull();
+        if (local == null) {
+          await _database.into(t).insert(row);
+        } else if (local.synced && updated.isAfter(local.updatedAt)) {
+          await (_database.update(t)..where((n) => n.id.equals(local.id))).write(row);
+        }
+      }
+      await (_database.delete(t)..where((n) => n.userId.equals(uid) & n.synced.equals(true) & n.supabaseId.isNotIn(remoteIds))).go();
+    } catch (e) {
+      debugPrint('SYNC: syncYardageNotes failed: $e');
+    }
+  }
+
   Future<void> pullProviders() async {
     // Removed Firestore pull
   }
@@ -651,7 +712,7 @@ class SyncService {
   }
 
   Future<void> syncProvider(db.Provider provider) async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
 
     String? certUrl = provider.certificationUrl;
     if (certUrl != null && certUrl.isNotEmpty && !certUrl.startsWith('http')) {
@@ -695,7 +756,7 @@ class SyncService {
   }
 
   Future<void> syncInteraction(db.Interaction interaction) async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
     try {
       final supabase = Supabase.instance.client;
       await supabase.from('interactions').upsert({
@@ -712,7 +773,7 @@ class SyncService {
   }
 
   Future<void> syncReview(db.Review review) async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
     try {
       final supabase = Supabase.instance.client;
       await supabase.from('Review').insert({
@@ -1063,7 +1124,7 @@ class SyncService {
   }
 
   Future<void> syncRound(db.Round round, List<db.HoleScore> holes) async {
-    if (_uid == null) return;
+    if (_uid == null || AppConfig.demoMode) return; // demo data stays on the phone
     try {
       final supabase = _ref.read(supabaseClientProvider);
       

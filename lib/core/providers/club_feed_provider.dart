@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../providers/auth_providers.dart';
+import '../../providers/competition_providers.dart' show competitionsForClubProvider;
+import '../config/app_config.dart';
+import '../demo/demo_club.dart';
 
 class ClubPost {
   final String id;
@@ -29,17 +32,18 @@ class ClubPost {
       postType: json['post_type'],
       imageUrl: json['image_url'],
       createdAt: DateTime.parse(json['created_at']),
-      authorName: json['profiles']?['name'] ?? 'Club Admin',
+      authorName: (json['author_name'] as String?) ?? json['profiles']?['name'] ?? 'Club office',
     );
   }
 }
 
 final clubPostsProvider = FutureProvider.autoDispose.family<List<ClubPost>, String>((ref, clubId) async {
+  if (AppConfig.demoMode && clubId == DemoClub.id) return DemoClub.posts();
   final supabase = Supabase.instance.client;
   
   final response = await supabase
       .from('club_posts')
-      .select('id, title, content, post_type, image_url, created_at, profiles:User(name)')
+      .select('id, title, content, post_type, image_url, created_at, author_name, profiles:User(name)')
       .eq('club_id', clubId)
       .order('created_at', ascending: false);
 
@@ -47,6 +51,7 @@ final clubPostsProvider = FutureProvider.autoDispose.family<List<ClubPost>, Stri
 });
 
 final aggregatedClubPostsProvider = FutureProvider.autoDispose<List<ClubPost>>((ref) async {
+  if (AppConfig.demoMode) return _demoFeed(ref);
   final memberships = await ref.watch(userClubMembershipsProvider.future);
   if (memberships.isEmpty) return [];
 
@@ -55,7 +60,7 @@ final aggregatedClubPostsProvider = FutureProvider.autoDispose<List<ClubPost>>((
   
   final postsResponse = await supabase
       .from('club_posts')
-      .select('id, title, content, post_type, image_url, created_at, profiles:User(name)')
+      .select('id, title, content, post_type, image_url, created_at, author_name, profiles:User(name)')
       .filter('club_id', 'in', clubIds)
       .order('created_at', ascending: false);
 
@@ -86,6 +91,16 @@ final aggregatedClubPostsProvider = FutureProvider.autoDispose<List<ClubPost>>((
 
   return allPosts;
 });
+
+/// The demo club's news plus its competitions, as the live feed merges them.
+Future<List<ClubPost>> _demoFeed(Ref ref) async {
+  final comps = await ref.watch(competitionsForClubProvider(DemoClub.id).future);
+  return [
+    ...DemoClub.posts(),
+    for (final c in comps)
+      ClubPost(id: c.id, title: c.name, content: c.description ?? '', postType: 'competition', imageUrl: c.posterUrl, createdAt: c.createdAt, authorName: DemoClub.name),
+  ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+}
 
 class ClubMember {
   final String id;
@@ -120,6 +135,7 @@ class ClubMember {
 }
 
 final clubMembersProvider = FutureProvider.autoDispose.family<List<ClubMember>, String>((ref, clubId) async {
+  if (AppConfig.demoMode && clubId == DemoClub.id) return DemoClub.members;
   final supabase = Supabase.instance.client;
   
   final response = await supabase
@@ -131,6 +147,7 @@ final clubMembersProvider = FutureProvider.autoDispose.family<List<ClubMember>, 
 });
 
 final aggregatedClubMembersProvider = FutureProvider.autoDispose<List<ClubMember>>((ref) async {
+  if (AppConfig.demoMode) return DemoClub.members;
   final memberships = await ref.watch(userClubMembershipsProvider.future);
   if (memberships.isEmpty) return [];
 
@@ -154,6 +171,10 @@ class UserClubMembership {
   final String? membershipNumber;
   final DateTime? renewalDate;
 
+  /// full, social, junior, guest or honorary.
+  final String? membershipType;
+  final DateTime? joinedAt;
+
   UserClubMembership({
     required this.id,
     required this.clubId,
@@ -162,10 +183,13 @@ class UserClubMembership {
     required this.clubName,
     this.membershipNumber,
     this.renewalDate,
+    this.membershipType,
+    this.joinedAt,
   });
 }
 
 final userClubMembershipsProvider = FutureProvider.autoDispose<List<UserClubMembership>>((ref) async {
+  if (AppConfig.demoMode) return [DemoClub.membership];
   final supabase = Supabase.instance.client;
   final userId = supabase.auth.currentUser?.id;
   if (userId == null) return [];
@@ -175,7 +199,7 @@ final userClubMembershipsProvider = FutureProvider.autoDispose<List<UserClubMemb
   try {
     membershipResponse = await supabase
         .from('player_club_memberships')
-        .select('id, club_id, status, is_home_club, membership_number, renewal_date')
+        .select('id, club_id, status, is_home_club, membership_number, renewal_date, membership_type, joined_at')
         .eq('player_id', userId);
   } catch (_) {
     // Fallback without new columns if migration hasn't run yet
@@ -208,6 +232,8 @@ final userClubMembershipsProvider = FutureProvider.autoDispose<List<UserClubMemb
       clubName: clubsMap[m['club_id']] ?? 'Unknown Club',
       membershipNumber: m['membership_number'] as String?,
       renewalDate: renewalStr != null ? DateTime.tryParse(renewalStr) : null,
+      membershipType: m['membership_type'] as String?,
+      joinedAt: DateTime.tryParse('${m['joined_at'] ?? ''}'),
     );
   }).toList();
 });
@@ -215,7 +241,7 @@ final userClubMembershipsProvider = FutureProvider.autoDispose<List<UserClubMemb
 final availableClubsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
   final supabase = Supabase.instance.client;
   final response = await supabase.from('clubs').select('id, name, location').eq('status', 'active').order('name');
-  return List<Map<String, dynamic>>.from(response);
+  return [if (AppConfig.demoMode) DemoClub.club, ...List<Map<String, dynamic>>.from(response)];
 });
 
 final activeClubIdProvider = StateProvider<String?>((ref) => null);
@@ -243,12 +269,13 @@ final activeClubProvider = Provider<UserClubMembership?>((ref) {
 final activeClubFeedProvider = FutureProvider.autoDispose<List<ClubPost>>((ref) async {
   final activeClub = ref.watch(activeClubProvider);
   if (activeClub == null) return [];
+  if (AppConfig.demoMode && activeClub.clubId == DemoClub.id) return _demoFeed(ref);
 
   final supabase = Supabase.instance.client;
   
   final postsResponse = await supabase
       .from('club_posts')
-      .select('id, title, content, post_type, image_url, created_at, profiles:User(name)')
+      .select('id, title, content, post_type, image_url, created_at, author_name, profiles:User(name)')
       .eq('club_id', activeClub.clubId)
       .order('created_at', ascending: false);
 
@@ -283,6 +310,7 @@ final activeClubFeedProvider = FutureProvider.autoDispose<List<ClubPost>>((ref) 
 final activeClubMembersListProvider = FutureProvider.autoDispose<List<ClubMember>>((ref) async {
   final activeClub = ref.watch(activeClubProvider);
   if (activeClub == null) return [];
+  if (AppConfig.demoMode && activeClub.clubId == DemoClub.id) return DemoClub.members;
 
   final supabase = Supabase.instance.client;
   

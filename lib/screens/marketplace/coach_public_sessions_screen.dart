@@ -1,16 +1,22 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
-import '../../providers/app_providers.dart';
-import '../../core/models/coaching_model.dart';
-import '../onboarding/ob_app.dart';
-import '../onboarding/ob_forms.dart';
-import '../onboarding/ob_style.dart';
-import '../onboarding/ob_widgets.dart';
-import '../provider/coach_dashboard_screen.dart' show nextOccurrence;
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/models/coaching_model.dart';
+import '../../providers/app_providers.dart';
+import '../../widgets/folio/fo_page.dart';
+import '../../widgets/folio/folio.dart';
+import '../onboarding/ob_style.dart';
+import '../provider/coach_dashboard_screen.dart' show nextOccurrence;
+import 'session_row.dart';
+
+const _segSel = ObColor(Color(0xFF000000), Color(0xFFFFFFFF));
+const _segSelFg = ObColor(Color(0xFFFFFFFF), Color(0xFF000000));
+
+/// Every session a coach has open, soonest first, narrowed by kind.
 class CoachPublicSessionsScreen extends ConsumerStatefulWidget {
   final String coachId;
   const CoachPublicSessionsScreen({super.key, required this.coachId});
@@ -27,87 +33,112 @@ class _CoachPublicSessionsScreenState extends ConsumerState<CoachPublicSessionsS
     final coach = ref.watch(specificProviderProvider(widget.coachId)).valueOrNull;
     final async = ref.watch(providerSessionsProvider(widget.coachId));
     final mine = ref.watch(playerEnrollmentsProvider).valueOrNull ?? const [];
-    // Players only see sessions still open to book.
-    final open = (async.valueOrNull ?? const <CoachingSession>[]).where((s) => s.status == 'active' || s.status == 'full').toList();
-    final kinds = ['All', ...{for (final s in open) s.sessionType}];
-    final shown = open.where((s) => _kind == 'All' || s.sessionType == _kind).toList();
     final first = (coach?.name ?? 'Coach').split(' ').first;
 
-    return Scaffold(
-      backgroundColor: Ob.bg,
-      body: DefaultTextStyle(
-        style: Ob.textBase,
-        child: SafeArea(
-          bottom: false,
-          child: ListView(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 60),
-            children: [
-              ObTopBar('$first\'s sessions', onBack: () => context.pop()),
-              const SizedBox(height: 16),
-              if (kinds.length > 2) ...[
-                ObGooSegmented<String>(options: [for (final k in kinds) (k, k)], selected: kinds.contains(_kind) ? _kind : 'All', onChanged: (v) => setState(() => _kind = v), fontSize: 13),
-                const SizedBox(height: 14),
-              ],
-              if (async.isLoading && open.isEmpty)
-                const Padding(padding: EdgeInsets.all(40), child: Center(child: CupertinoActivityIndicator(color: Ob.lime)))
-              else if (shown.isEmpty)
-                ObCard(
-                  padding: const EdgeInsets.all(18),
-                  child: ObGuideRow(botAsset: ObBot.star.idle, botLabel: 'Coach star avatar', text: '$first has nothing open right now. Check back soon.', size: 72, fontSize: 16),
-                )
-              else
-                for (final s in shown)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _SessionCard(session: s, coachId: widget.coachId, booked: mine.any((e) => e['session_id'] == s.id)),
-                  ),
+    // Open to players: running or full, but not someone's own private lesson.
+    final open = [
+      for (final s in async.valueOrNull ?? const <CoachingSession>[])
+        if ((s.status == 'active' || s.status == 'full') && !(s.maxPlayers <= 1 && s.enrollmentCount >= 1))
+          if (nextOccurrence(s) case final at?) (s, at),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    final kinds = ['All', ...{for (final (s, _) in open) s.sessionType}];
+    final kind = kinds.contains(_kind) ? _kind : 'All';
+    final shown = open.where((e) => kind == 'All' || e.$1.sessionType == kind).toList();
+    final places = open.where((e) => e.$1.status == 'active' && e.$1.enrollmentCount < e.$1.maxPlayers).length;
+
+    return FoPage(
+      onRefresh: () async => ref.invalidate(providerSessionsProvider(widget.coachId)),
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Semantics(header: true, child: Text('$first’s sessions', style: Fo.t(34, weight: FontWeight.w700, height: 41 / 34, spacing: -0.4))),
+            if (open.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                '${open.length} ${open.length == 1 ? 'session' : 'sessions'} · ${places == 0 ? 'all full' : '$places with places'}',
+                style: Fo.t(15, color: Fo.sec, height: 20 / 15),
+              ),
             ],
-          ),
+          ]),
         ),
-      ),
+        const SizedBox(height: 24),
+        if (kinds.length > 2) ...[
+          _KindControl(kinds: kinds, selected: kind, onChanged: (k) => setState(() => _kind = k)),
+          const SizedBox(height: 16),
+        ],
+        if (async.isLoading && open.isEmpty)
+          const Padding(padding: EdgeInsets.all(40), child: Center(child: CupertinoActivityIndicator()))
+        else if (shown.isEmpty)
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+            decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(22)),
+            child: Column(children: [
+              Icon(LucideIcons.calendar, size: 28, color: Fo.sec),
+              const SizedBox(height: 10),
+              Text('Nothing open right now', style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
+              const SizedBox(height: 2),
+              Text('$first hasn’t opened any sessions. Check back soon.', textAlign: TextAlign.center, style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+            ]),
+          )
+        else
+          FoRowsCard(children: [
+            for (final (i, (s, at)) in shown.indexed)
+              CoachSessionRow(
+                s,
+                at,
+                color: sessionTileColors[i % sessionTileColors.length],
+                showType: kind == 'All' && kinds.length > 2,
+                booked: mine.any((m) => m['session_id'] == s.id),
+                onTap: () => context.push('/marketplace/coach/${widget.coachId}/session/${s.id}/book'),
+              ),
+          ]),
+      ],
     );
   }
 }
 
-class _SessionCard extends StatelessWidget {
-  const _SessionCard({required this.session, required this.coachId, required this.booked});
-  final CoachingSession session;
-  final String coachId;
-  final bool booked;
+class _KindControl extends StatelessWidget {
+  const _KindControl({required this.kinds, required this.selected, required this.onChanged});
+  final List<String> kinds;
+  final String selected;
+  final ValueChanged<String> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    final s = session;
-    final next = nextOccurrence(s);
-    final left = (s.maxPlayers - s.enrollmentCount).clamp(0, 999);
-    final fill = s.maxPlayers == 0 ? 0.0 : (s.enrollmentCount / s.maxPlayers).clamp(0.0, 1.0);
-    return ObCard(
-      onTap: () => context.push('/marketplace/coach/$coachId/session/${s.id}/book'),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          ObChip(s.sessionType, on: true),
-          const Spacer(),
-          Text('KES ${NumberFormat('#,###').format(s.pricePerSession)}', style: Ob.display(20)),
+  Widget build(BuildContext context) => Container(
+        height: 40,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(20)),
+        child: Row(children: [
+          for (final k in kinds)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: k == selected,
+                label: k,
+                excludeSemantics: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (k == selected) return;
+                    HapticFeedback.selectionClick();
+                    onChanged(k);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: k == selected ? _segSel : Colors.transparent, borderRadius: BorderRadius.circular(17)),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(k, style: Fo.t(15, weight: k == selected ? FontWeight.w600 : FontWeight.w500, color: k == selected ? _segSelFg : null, height: 20 / 15)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ]),
-        const SizedBox(height: 10),
-        Text(s.name, style: Ob.display(22, height: 1.1)),
-        const SizedBox(height: 6),
-        Text(
-          [if (next != null) DateFormat('EEE d MMM · HH:mm').format(next), '${s.weeks} weeks', '${s.durationMinutes} min'].join('  ·  '),
-          style: Ob.body(12, color: Ob.creamA(.62)),
-        ),
-        const SizedBox(height: 10),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: LinearProgressIndicator(value: fill, minHeight: 6, backgroundColor: Ob.creamA(.08), color: Ob.lime),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          booked ? 'You\'re booked in' : (left == 0 ? 'Full' : '$left ${left == 1 ? 'place' : 'places'} left'),
-          style: Ob.body(12, weight: FontWeight.w700, color: booked ? Ob.lime : (left == 0 ? Ob.warn : (left <= 2 ? const Color(0xFFB7791F) : Ob.creamA(.7)))),
-        ),
-      ]),
-    );
-  }
+      );
 }

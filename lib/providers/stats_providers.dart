@@ -369,12 +369,14 @@ final practiceAnalyticsProvider = FutureProvider<PracticeStats>((ref) async {
     }
     final accuracy = shots.isNotEmpty ? (accuracySum / shots.length) * 100 : 0.0;
     final avgDist = shots.isNotEmpty ? shots.fold(0.0, (sum, s) => sum + (s.distance ?? 0)) / shots.length : 0.0;
+    final struck = shots.where((s) => s.quality == 'GREAT' || s.quality == 'GOOD').length;
 
     clubBreakdown.add(ClubPracticeStat(
       clubName: club.type,
       ballsHit: shots.length,
       accuracy: accuracy,
       avgDistance: avgDist,
+      strikeQuality: shots.isEmpty ? 0 : struck / shots.length * 100,
     ));
 
     if (shots.length > maxBalls) {
@@ -415,7 +417,24 @@ final practiceAnalyticsProvider = FutureProvider<PracticeStats>((ref) async {
       .where((s) => s.startTime.isAfter(firstOfMonth))
       .fold(0, (sum, s) => sum + s.totalBalls);
 
+  final sessionIds = {for (final s in allSessions) s.id};
+  var great = 0, good = 0, okay = 0, miss = 0;
+  for (final shot in allShots) {
+    if (!sessionIds.contains(shot.sessionId)) continue;
+    switch (shot.quality) {
+      case 'GREAT': great++; break;
+      case 'GOOD': good++; break;
+      case 'OKAY': okay++; break;
+      case 'MISS': miss++; break;
+    }
+  }
+
   return PracticeStats(
+    great: great,
+    good: good,
+    okay: okay,
+    miss: miss,
+    firstSessionAt: allSessions.last.startTime,
     totalSessions: allSessions.length,
     totalTime: totalTime,
     totalBalls: totalBalls,
@@ -426,4 +445,18 @@ final practiceAnalyticsProvider = FutureProvider<PracticeStats>((ref) async {
     bestAccuracyClub: bestAccuracyClub,
     totalBallsThisMonth: totalBallsThisMonth,
   );
+});
+
+/// Every hole you've scored, by round (each hole once), for the Stats page.
+/// Reloads whenever a round is added, changed or removed.
+final statsHoleScoresProvider = FutureProvider<Map<int, List<db.HoleScore>>>((ref) async {
+  ref.watch(roundsProvider);
+  final database = ref.watch(databaseProvider);
+  final user = ref.watch(authStateProvider).valueOrNull;
+  if (user == null) return const {};
+  final out = <int, Map<int, db.HoleScore>>{};
+  for (final h in await database.getUserHoleScores(user.id)) {
+    (out[h.roundId] ??= {}).putIfAbsent(h.holeNumber, () => h);
+  }
+  return out.map((id, holes) => MapEntry(id, holes.values.toList()..sort((a, b) => a.holeNumber.compareTo(b.holeNumber))));
 });

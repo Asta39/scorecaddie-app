@@ -178,6 +178,39 @@ class WHSEngine {
 
   // ── Step 5: Course & Playing Handicap ─────────────────────
 
+  /// The index after each score, oldest first, with the Low Handicap Index
+  /// as WHS keeps it (Rule 5.7): none until a player has 20 scores, then the
+  /// lowest index in the 365 days before the day of the most recent score.
+  /// Each index is capped (Rule 5.8) by the low in force when it was worked
+  /// out, and [IndexPoint.low] is the low going forward from that score.
+  ///
+  /// [scores] are (day played, score differential), oldest first.
+  static List<IndexPoint> indexHistory(List<(DateTime, double)> scores) {
+    final out = <IndexPoint>[];
+    final diffs = <double>[];
+    // Indexes that can count towards the low: those from 20 scores on.
+    final eligible = <(DateTime, double)>[];
+
+    double? lowBefore(DateTime day) {
+      final from = DateTime(day.year, day.month, day.day).subtract(const Duration(days: 365));
+      double? low;
+      for (final (at, hi) in eligible) {
+        if (at.isBefore(from) || at.isAfter(day)) continue;
+        if (low == null || hi < low) low = hi;
+      }
+      return low;
+    }
+
+    for (final (at, d) in scores) {
+      diffs.add(d);
+      final hi = calculateHandicapIndex(List.of(diffs), lowIndex: lowBefore(at));
+      if (hi == null) continue;
+      if (diffs.length >= 20) eligible.add((at, hi));
+      out.add(IndexPoint(at, hi, lowBefore(at)));
+    }
+    return out;
+  }
+
   /// Course Handicap (2024 formula)
   /// CH = (Handicap Index x (Slope Rating / 113)) + (Course Rating - Par)
   static int calculateCourseHandicap({
@@ -251,3 +284,11 @@ class WHSEngine {
   }
 }
 
+/// A Handicap Index after one score: when, the index, and the Low Handicap
+/// Index from then on (null until there are 20 scores).
+class IndexPoint {
+  const IndexPoint(this.at, this.index, this.low);
+  final DateTime at;
+  final double index;
+  final double? low;
+}

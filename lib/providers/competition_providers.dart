@@ -3,7 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/models/competition.dart';
+import '../core/config/app_config.dart';
+import '../core/demo/demo_club.dart';
 import 'auth_providers.dart';
+
+/// DEMO_MODE: competitions you enter on the device (competition id → entry).
+final demoEntriesProvider = StateProvider<Map<String, CompetitionEntry>>((ref) => {});
+
+/// DEMO_MODE: start sheets as you change them on the device (competition id → rows).
+final demoStartSheetsProvider = StateProvider<Map<String, List<StartingSheetRow>>>((ref) => {});
 
 // ─── Supabase client shorthand ────────────────────────────────────────────────
 final _supabase = Supabase.instance.client;
@@ -11,6 +19,7 @@ final _supabase = Supabase.instance.client;
 // ─── Club ID helper ───────────────────────────────────────────────────────────
 // Reads the player's home club from the player_home_club view.
 final playerHomeClubIdProvider = FutureProvider<String?>((ref) async {
+  if (AppConfig.demoMode) return DemoClub.id;
   final user = ref.watch(authStateProvider).valueOrNull;
   if (user == null) return null;
   final row = await _supabase
@@ -24,6 +33,7 @@ final playerHomeClubIdProvider = FutureProvider<String?>((ref) async {
 // ─── Competitions list for a club ─────────────────────────────────────────────
 final competitionsForClubProvider =
     StreamProvider.family<List<Competition>, String>((ref, clubId) {
+  if (AppConfig.demoMode && clubId == DemoClub.id) return Stream.value(DemoClub.competitions());
   return _supabase
       .from('competitions')
       .stream(primaryKey: ['id'])
@@ -46,6 +56,7 @@ final myClubCompetitionsProvider =
     error: (_, _) => const Stream.empty(),
     data: (clubId) {
       if (clubId == null) return Stream.value([]);
+      if (AppConfig.demoMode && clubId == DemoClub.id) return Stream.value(DemoClub.competitions());
       return _supabase
           .from('competitions')
           .stream(primaryKey: ['id'])
@@ -62,6 +73,7 @@ final myClubCompetitionsProvider =
 // ─── Single competition detail ────────────────────────────────────────────────
 final competitionDetailProvider =
     FutureProvider.family<Competition?, String>((ref, competitionId) async {
+  if (AppConfig.demoMode && competitionId.startsWith('demo-')) return DemoClub.competition(competitionId);
   final row = await _supabase
       .from('competitions')
       .select()
@@ -74,6 +86,9 @@ final competitionDetailProvider =
 // ─── Entries for a competition ────────────────────────────────────────────────
 final competitionEntriesProvider =
     StreamProvider.family<List<CompetitionEntry>, String>((ref, competitionId) {
+  if (AppConfig.demoMode && competitionId.startsWith('demo-')) {
+    return Stream.value([?ref.watch(demoEntriesProvider)[competitionId]]);
+  }
   return _supabase
       .from('competition_entries')
       .stream(primaryKey: ['id'])
@@ -103,6 +118,7 @@ final competitionEntriesProvider =
 // ─── Current user's entry for a competition ───────────────────────────────────
 final myEntryProvider =
     FutureProvider.family<CompetitionEntry?, String>((ref, competitionId) async {
+  if (AppConfig.demoMode && competitionId.startsWith('demo-')) return ref.watch(demoEntriesProvider)[competitionId];
   final user = ref.watch(authStateProvider).valueOrNull;
   if (user == null) return null;
   final row = await _supabase
@@ -115,9 +131,19 @@ final myEntryProvider =
   return CompetitionEntry.fromJson(row);
 });
 
+/// DEMO_MODE: the seeded start sheet with you in it under your own name.
+List<StartingSheetRow> _demoSheet(Ref ref, String competitionId) {
+  final p = ref.read(userProfileProvider).valueOrNull;
+  final name = p?.name.trim() ?? '';
+  return DemoClub.startSheet(competitionId, meId: ref.read(authStateProvider).valueOrNull?.id, myName: name.isEmpty ? 'You' : name, myHi: p?.handicap);
+}
+
 // ─── Starting sheet (view — FutureProvider) ──────────────────────────────
 final startingSheetProvider =
     FutureProvider.family<List<StartingSheetRow>, String>((ref, competitionId) async {
+  if (AppConfig.demoMode && competitionId.startsWith('demo-')) {
+    return ref.watch(demoStartSheetsProvider)[competitionId] ?? _demoSheet(ref, competitionId);
+  }
   final rows = await _supabase
       .from('competition_starting_sheet')
       .select()
@@ -129,6 +155,10 @@ final startingSheetProvider =
 // ─── Leaderboard (view — FutureProvider) ────────────────────────────────
 final leaderboardProvider =
     FutureProvider.family<List<LeaderboardRow>, String>((ref, competitionId) async {
+  if (AppConfig.demoMode && competitionId.startsWith('demo-')) {
+    final name = ref.watch(userProfileProvider).valueOrNull?.name.trim() ?? '';
+    return DemoClub.leaderboard(competitionId, meId: ref.watch(authStateProvider).valueOrNull?.id ?? DemoClub.me, myName: name.isEmpty ? 'You' : name);
+  }
   final rows = await _supabase
       .from('competition_leaderboard')
       .select()
@@ -185,6 +215,37 @@ class CompetitionActionsNotifier
   }) async {
     final user = ref.read(authStateProvider).valueOrNull;
     if (user == null) return false;
+
+    if (AppConfig.demoMode && competitionId.startsWith('demo-')) {
+      // DEMO_MODE: the entry stays on the device.
+      ref.read(demoEntriesProvider.notifier).update((m) => {
+            ...m,
+            competitionId: CompetitionEntry.fromJson({
+              'id': 'demo-entry-$competitionId',
+              'competition_id': competitionId,
+              'player_id': user.id,
+              'playing_handicap': playingHandicap,
+              'tee_color': teeColor,
+              'flight_name': flightName,
+              'entry_status': 'confirmed',
+              'payment_status': entryFee > 0 ? 'paid' : 'unpaid',
+              'preferred_time_window': preferredTimeWindow,
+              'created_at': DateTime.now().toIso8601String(),
+            }),
+          });
+      // Take the first open slot on the start sheet.
+      final sheet = ref.read(demoStartSheetsProvider)[competitionId] ?? _demoSheet(ref, competitionId);
+      final open = sheet.indexWhere((r) => r.playerId == null);
+      if (open >= 0 && !sheet.any((r) => r.playerId == user.id)) {
+        final name = ref.read(userProfileProvider).valueOrNull?.name.trim();
+        final hi = ref.read(userProfileProvider).valueOrNull?.handicap;
+        final next = [...sheet];
+        next[open] = DemoClub.refill(sheet[open], pid: user.id, name: (name == null || name.isEmpty) ? 'You' : name, hi: hi, ph: playingHandicap);
+        ref.read(demoStartSheetsProvider.notifier).update((m) => {...m, competitionId: next});
+      }
+      state = state.copyWith(isLoading: false, successMessage: 'You’re entered.');
+      return true;
+    }
 
     state = state.copyWith(isLoading: true);
     try {
@@ -243,6 +304,20 @@ class CompetitionActionsNotifier
     final user = ref.read(authStateProvider).valueOrNull;
     if (user == null) return false;
 
+    if (AppConfig.demoMode && competitionId.startsWith('demo-')) {
+      final sheet = [...(ref.read(demoStartSheetsProvider)[competitionId] ?? _demoSheet(ref, competitionId))];
+      final from = sheet.indexWhere((r) => r.id == oldStartingSheetId);
+      final to = sheet.indexWhere((r) => r.id == newStartingSheetId);
+      if (to < 0 || sheet[to].playerId != null) return false;
+      final me = from >= 0 ? sheet[from] : null;
+      final entry = ref.read(demoEntriesProvider)[competitionId];
+      sheet[to] = DemoClub.refill(sheet[to], pid: user.id, name: me?.playerName ?? 'You', hi: me?.handicapIndex, ph: me?.playingHandicap ?? entry?.playingHandicap);
+      if (from >= 0) sheet[from] = DemoClub.refill(sheet[from]);
+      ref.read(demoStartSheetsProvider.notifier).update((m) => {...m, competitionId: sheet});
+      state = state.copyWith(successMessage: 'Tee time moved.');
+      return true;
+    }
+
     state = state.copyWith(isLoading: true);
     try {
       // 1. Fetch player details
@@ -291,6 +366,18 @@ class CompetitionActionsNotifier
     required String myStartingSheetId,
     required String targetStartingSheetId,
   }) async {
+    if (AppConfig.demoMode && competitionId.startsWith('demo-')) {
+      final sheet = [...(ref.read(demoStartSheetsProvider)[competitionId] ?? _demoSheet(ref, competitionId))];
+      final a = sheet.indexWhere((r) => r.id == myStartingSheetId);
+      final b = sheet.indexWhere((r) => r.id == targetStartingSheetId);
+      if (a < 0 || b < 0) return false;
+      final (mine, theirs) = (sheet[a], sheet[b]);
+      sheet[a] = DemoClub.refill(mine, pid: theirs.playerId, name: theirs.playerName, hi: theirs.handicapIndex, ph: theirs.playingHandicap);
+      sheet[b] = DemoClub.refill(theirs, pid: mine.playerId, name: mine.playerName, hi: mine.handicapIndex, ph: mine.playingHandicap);
+      ref.read(demoStartSheetsProvider.notifier).update((m) => {...m, competitionId: sheet});
+      state = state.copyWith(successMessage: 'Tee times swapped.');
+      return true;
+    }
     state = state.copyWith(isLoading: true);
     try {
       final myRow = await _supabase

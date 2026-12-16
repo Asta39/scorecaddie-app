@@ -21,14 +21,9 @@ class HighlightCardService {
     String? subject,
   }) async {
     try {
-      // 1. Capture the widget as an image.
-      // The card widget already lays itself out at the exact Stories canvas
-      // size (1080x1920 logical px — see HighlightCardKit). Previously this
-      // rendered at pixelRatio 3.0 (3240x5760) and then force-resized down
-      // to targetSize 1080x1920, and that extra resize pass is what was
-      // visibly softening/artifacting the shared image. Capturing at
-      // pixelRatio 1.0 with no targetSize renders the true 1080x1920 output
-      // directly, with no intermediate downscale.
+      // 1. Capture the card at the Stories size, 1080 × 1920. Without a
+      // target size the capture lays the card out at the phone's screen size
+      // and letterboxes it into a small image.
       final Uint8List imageBytes = await _screenshotController.captureFromWidget(
         Material(
           color: Colors.transparent,
@@ -37,6 +32,7 @@ class HighlightCardService {
         delay: const Duration(milliseconds: 500),
         context: context,
         pixelRatio: 1.0,
+        targetSize: const Size(1080, 1920),
       );
 
       // 2. Save to temporary directory
@@ -44,12 +40,20 @@ class HighlightCardService {
       final file = File('${tempDir.path}/scorecaddie_highlight_${DateTime.now().millisecondsSinceEpoch}.png');
       await file.writeAsBytes(imageBytes);
 
-      // 3. Share using share_plus
+      // 3. Share using share_plus. iOS refuses to open the share sheet
+      // without a non-empty anchor inside the screen.
       final xFile = XFile(file.path);
+      Rect? origin;
+      if (context.mounted) {
+        final box = context.findRenderObject();
+        if (box is RenderBox && box.hasSize && !box.size.isEmpty) origin = box.localToGlobal(Offset.zero) & box.size;
+      }
+      origin ??= const Rect.fromLTWH(0, 0, 1, 1);
       await Share.shareXFiles(
         [xFile],
         text: text ?? 'Check out my latest golf round on ScoreCaddie! 🏌️‍♂️⛳',
         subject: subject ?? 'ScoreCaddie Highlight',
+        sharePositionOrigin: origin,
       );
     } catch (e) {
       debugPrint('Error sharing highlight: $e');
