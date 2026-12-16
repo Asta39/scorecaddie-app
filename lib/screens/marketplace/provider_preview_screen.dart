@@ -73,7 +73,9 @@ class _ProviderPreviewScreenState extends ConsumerState<ProviderPreviewScreen> {
   @override
   void initState() {
     super.initState();
-    if (!_demo) _incrementViews();
+    // Your own page, and demo browsing, aren't views.
+    final me = ref.read(authStateProvider).valueOrNull?.id;
+    if (!_demo && !AppConfig.demoMode && me != widget.providerUserId) _incrementViews();
   }
 
   Future<void> _incrementViews() async {

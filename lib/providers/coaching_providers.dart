@@ -36,6 +36,9 @@ final providerSessionsProvider = FutureProvider.family<List<CoachingSession>, St
   if (AppConfig.demoMode && coachId.startsWith('demo-pro-')) {
     return coachId == 'demo-pro-amani' ? ref.watch(_demoProCoaching).getCoachSessions() : Future.value(const <CoachingSession>[]);
   }
+  if (AppConfig.demoCoach && ref.watch(authStateProvider).valueOrNull?.id == coachId) {
+    return ref.watch(coachingServiceProvider).getCoachSessions(coachId);
+  }
   return ref.watch(coachingServiceProvider).getCoachSessions(coachId);
 });
 

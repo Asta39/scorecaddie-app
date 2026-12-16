@@ -1,20 +1,23 @@
+import 'package:add_2_calendar/add_2_calendar.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:add_2_calendar/add_2_calendar.dart';
-import '../../providers/app_providers.dart';
-import '../../core/models/coaching_model.dart';
-import '../../widgets/profile_image.dart';
-import '../../widgets/top_notification.dart';
-import '../onboarding/ob_app.dart';
-import '../onboarding/ob_style.dart';
-import '../onboarding/ob_forms.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/models/coaching_model.dart';
+import '../../providers/app_providers.dart';
+import '../../widgets/folio/fo_page.dart';
+import '../../widgets/folio/folio.dart';
+import '../../widgets/top_notification.dart';
+import 'coach_dashboard_screen.dart' show nextOccurrence;
+import 'coach_kit.dart';
+
+/// Coach · Session, as on the design canvas: the photo behind the name, a
+/// card for what's happening now (start, take the roll, end), the session in
+/// figures, the players, what it's about and every date.
 class SessionDetailsScreen extends ConsumerStatefulWidget {
   final String sessionId;
   const SessionDetailsScreen({super.key, required this.sessionId});
@@ -24,192 +27,52 @@ class SessionDetailsScreen extends ConsumerStatefulWidget {
 }
 
 class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
-  @override
-  Widget build(BuildContext context) {
-    final sessionsAsync = ref.watch(coachSessionsProvider);
-    final session = sessionsAsync.valueOrNull?.where((s) => s.id == widget.sessionId).firstOrNull;
-    final occurrences = ref.watch(sessionOccurrencesProvider(widget.sessionId)).valueOrNull ?? const <SessionOccurrence>[];
-    final enrollAsync = ref.watch(sessionEnrollmentsProvider(widget.sessionId));
-    final enrollments = enrollAsync.valueOrNull ?? const <SessionEnrollment>[];
+  static const _banner = 'assets/images/coach-session-banner.webp';
 
-    final live = occurrences.where((o) => o.status == 'in_progress').firstOrNull;
-    final done = occurrences.where((o) => o.status == 'completed').toList();
-    final attendFor = live ?? done.lastOrNull;
-    final upcoming = occurrences.where((o) => o.status == 'upcoming').toList();
-
-    final owe = enrollments.where((e) => e.paymentStatus != 'fully_paid').length;
-    final today = upcoming.where((o) => DateUtils.isSameDay(o.date, DateTime.now())).firstOrNull;
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: Ob.overlay,
-      child: Scaffold(
-        backgroundColor: Ob.bg,
-        body: DefaultTextStyle(
-          style: Ob.textBase,
-          child: SafeArea(
-            bottom: false,
-            child: session == null
-                ? _missing(sessionsAsync.isLoading)
-                : ListView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 60),
-                    children: [
-                      ObTopBar('Sessions', onBack: () => context.pop(), actions: [
-                        ObIconButton(icon: LucideIcons.share, label: 'Share session', onPressed: () => _share(session)),
-                        if (session.status != 'cancelled') ...[
-                          const SizedBox(width: 8),
-                          ObIconButton(
-                            icon: LucideIcons.pencil,
-                            label: 'Edit session',
-                            onPressed: () => context.push('/coach/session/${session.id}/edit', extra: session),
-                          ),
-                        ],
-                      ]),
-                      const SizedBox(height: 10),
-                      Text(session.name, style: Ob.display(28, height: 1.15)),
-                      Text(_when(session, live), style: Ob.body(15, color: Ob.creamA(.6))),
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(12)),
-                        child: Row(children: [
-                          _stat('${enrollments.length}/${session.maxPlayers}', 'Booked'),
-                          _stat('${enrollments.length - owe}', 'Paid'),
-                          _stat('$owe', 'Owe', color: owe > 0 ? Ob.warn : null),
-                        ]),
-                      ),
-                      if (live != null || today != null) ...[
-                        const SizedBox(height: 16),
-                        _now(session, live ?? today!, live != null),
-                      ],
-                      if (session.description?.isNotEmpty ?? false) ...[
-                        const SizedBox(height: 22),
-                        ObGroup(header: 'About', children: [ObRow(session.description!)]),
-                      ],
-                      if (attendFor != null) ...[
-                        const SizedBox(height: 22),
-                        _AttendanceChecklist(key: ValueKey(attendFor.id), occurrence: attendFor, enrollments: enrollments, live: live != null),
-                      ],
-                      const SizedBox(height: 22),
-                      if (enrollAsync.isLoading && enrollments.isEmpty)
-                        const Center(child: CupertinoActivityIndicator(color: Ob.lime))
-                      else
-                        ObGroup(
-                          header: 'Players · ${enrollments.length}',
-                          children: enrollments.isEmpty
-                              ? [const ObRow('Nobody has booked yet', subtitle: 'Share the session to fill it')]
-                              : [for (final e in enrollments) _RosterRow(enrollment: e)],
-                        ),
-                      const SizedBox(height: 22),
-                      ObGroup(
-                        header: 'Dates · ${upcoming.length} to go',
-                        children: [for (final o in occurrences) _OccurrenceTile(occurrence: o, session: session)],
-                      ),
-                    ],
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Today's date of the session: start it, or, once it's on, end it.
-  Widget _now(CoachingSession s, SessionOccurrence o, bool isLive) {
-    String hm(String? t) => t == null || t.length < 5 ? '' : t.substring(0, 5);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Ob.cardFill,
-        borderRadius: BorderRadius.circular(16),
-        border: isLive ? Border.all(color: Ob.lime, width: 2) : null,
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(isLive ? 'On now' : 'Today', style: Ob.body(13, weight: FontWeight.w600, color: isLive ? Ob.lime : Ob.creamA(.6))),
-        Text(isLive ? 'Started at ${hm(o.startTime)}' : 'Starts at ${hm(o.startTime ?? s.startTime)}', style: Ob.display(22, height: 1.2)),
-        Text(isLive ? 'Mark who’s here below, then end the session.' : 'Starting tells your players you’re on.', style: Ob.body(15, color: Ob.creamA(.6))),
-        const SizedBox(height: 14),
-        SizedBox(
-          width: double.infinity,
-          child: ObButton(
-            height: 50,
-            radius: 14,
-            tone: isLive ? ObButtonTone.light : ObButtonTone.lime,
-            onPressed: () => setOccurrenceLive(context, ref, o, start: !isLive),
-            child: Text(isLive ? 'End session' : 'Start session', style: Ob.body(17, weight: FontWeight.w600, color: isLive ? Ob.warn : Ob.ink)),
-          ),
-        ),
-      ]),
-    );
-  }
-
-  Widget _stat(String v, String label, {Color? color}) => Expanded(
-        child: Column(children: [
-          Text(v, style: Ob.display(20, color: color ?? Ob.cream)),
-          Text(label, style: Ob.body(12, color: Ob.creamA(.6))),
-        ]),
-      );
-
-  String _when(CoachingSession s, SessionOccurrence? live) {
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    final when = s.daysOfWeek.where((d) => d >= 1 && d <= 7).map((d) => days[d - 1]).join(', ');
-    final time = s.startTime.length >= 5 ? s.startTime.substring(0, 5) : s.startTime;
-    return [
-      live != null ? 'On now' : when,
-      '$time · ${s.durationMinutes} min',
-      if (s.location.isNotEmpty) s.location,
-      'KES ${NumberFormat('#,###').format(s.pricePerSession)} · ${s.weeks} weeks',
-    ].join(' · ');
-  }
-
-  Widget _missing(bool loading) {
-    if (loading) return const Center(child: CupertinoActivityIndicator(color: Ob.lime));
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        ObTopBar('Sessions', onBack: () => context.pop()),
-        const SizedBox(height: 24),
-        Text('This session isn’t available any more.', style: Ob.display(22)),
-      ]),
-    );
-  }
-
-  void _share(CoachingSession s) {
-    Share.share(
-      'Join my golf session "${s.name}" at ${s.location}!\n'
-      'Time: ${s.startTime.length >= 5 ? s.startTime.substring(0, 5) : s.startTime}\n'
-      'Price: KES ${s.pricePerSession.toStringAsFixed(0)}\n'
-      'Download ScoreCaddie to book now!',
-    );
-  }
-}
-
-class _AttendanceChecklist extends ConsumerStatefulWidget {
-  final SessionOccurrence occurrence;
-  final List<SessionEnrollment> enrollments;
-  const _AttendanceChecklist({super.key, required this.occurrence, required this.enrollments, required this.live});
-  final bool live;
-
-  @override
-  ConsumerState<_AttendanceChecklist> createState() => _AttendanceChecklistState();
-}
-
-class _AttendanceChecklistState extends ConsumerState<_AttendanceChecklist> {
-  Set<String>? _present;
+  /// Who's marked here, by date of the session, once loaded or changed.
+  final Map<String, Set<String>> _present = {};
+  final Set<String> _changed = {};
   bool _saving = false;
 
-  Future<void> _save() async {
+  /// Past the photo, the pinned buttons turn solid so they stay visible on cards.
+  final _solid = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _solid.dispose();
+    super.dispose();
+  }
+
+  Set<String>? _rollFor(SessionOccurrence o) {
+    if (_present.containsKey(o.id)) return _present[o.id];
+    final a = ref.watch(sessionAttendanceProvider(o.id));
+    final list = a.valueOrNull;
+    if (list == null) return null;
+    return _present[o.id] = {
+      for (final x in list)
+        if (x.isPresent) x.playerId,
+    };
+  }
+
+  Future<bool> _saveRoll(SessionOccurrence o, List<SessionEnrollment> players) async {
+    final present = _present[o.id];
+    if (present == null) return true;
     setState(() => _saving = true);
     try {
-      await ref.read(coachingServiceProvider).saveAttendance(
-            occurrenceId: widget.occurrence.id,
+      await ref
+          .read(coachingServiceProvider)
+          .saveAttendance(
+            occurrenceId: o.id,
             attendanceData: [
-              for (final e in widget.enrollments) {'player_id': e.playerId, 'is_present': _present!.contains(e.playerId)},
+              for (final e in players) {'player_id': e.playerId, 'is_present': present.contains(e.playerId)},
             ],
           );
-      ref.invalidate(sessionAttendanceProvider(widget.occurrence.id));
-      if (mounted) TopNotification.showSuccess(context, 'Attendance saved');
+      _changed.remove(o.id);
+      ref.invalidate(sessionAttendanceProvider(o.id));
+      return true;
     } catch (e) {
-      if (mounted) TopNotification.showError(context, 'Couldn\'t save attendance: $e');
+      if (mounted) TopNotification.showError(context, 'Couldn’t save the roll: $e');
+      return false;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -217,131 +80,492 @@ class _AttendanceChecklistState extends ConsumerState<_AttendanceChecklist> {
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(sessionAttendanceProvider(widget.occurrence.id));
-    final header = widget.live ? 'Who’s here' : 'Last session’s roll';
-    if (async.isLoading && _present == null) return const Center(child: CupertinoActivityIndicator(color: Ob.lime));
-    if (async.hasError && _present == null) {
-      return ObGroup(header: header, children: const [ObRow('Couldn’t load attendance')]);
-    }
-    _present ??= (async.valueOrNull ?? const []).where((a) => a.isPresent).map((a) => a.playerId).toSet();
-    if (widget.enrollments.isEmpty) {
-      return ObGroup(header: header, children: const [ObRow('No players to mark yet')]);
-    }
+    final sessionsAsync = ref.watch(coachSessionsProvider);
+    final session = sessionsAsync.valueOrNull?.where((s) => s.id == widget.sessionId).firstOrNull;
+    final occurrences = ref.watch(sessionOccurrencesProvider(widget.sessionId)).valueOrNull ?? const <SessionOccurrence>[];
+    final enrollAsync = ref.watch(sessionEnrollmentsProvider(widget.sessionId));
+    final players = (enrollAsync.valueOrNull ?? const <SessionEnrollment>[]).where((e) => e.status != 'cancelled').toList();
+    final top = MediaQuery.paddingOf(context).top;
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ObGroup(header: header, footer: 'Tap a player to mark them here.', children: [
-        for (final e in widget.enrollments)
-          ObRow(
-            e.playerName ?? 'Student',
-            subtitle: e.paymentStatus == 'fully_paid' ? 'Paid' : 'Still owes',
-            leading: ProfileImage(url: e.playerAvatar, name: e.playerName, size: 36, isCircle: true),
-            trailing: Icon(
-              _present!.contains(e.playerId) ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
-              color: _present!.contains(e.playerId) ? Ob.lime : Ob.creamA(.3),
-              size: 26,
+    final live = occurrences.where((o) => o.status == 'in_progress').firstOrNull;
+    final done = occurrences.where((o) => o.status == 'completed').toList();
+    final upcoming = occurrences.where((o) => o.status == 'upcoming').toList();
+    final today = upcoming.where((o) => DateUtils.isSameDay(o.date, DateTime.now())).firstOrNull;
+    final rollOf = live ?? done.lastOrNull;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        NotificationListener<ScrollUpdateNotification>(
+          onNotification: (n) {
+            if (n.depth == 0) _solid.value = n.metrics.pixels > 220;
+            return false;
+          },
+          child: FoPhotoPage(
+            banner: _banner,
+            fullScrim: false,
+            gap: 190,
+            tail: 380,
+            fade: 200,
+            stripLead: 120,
+            onRefresh: () async {
+              ref.invalidate(coachSessionsProvider);
+              ref.invalidate(sessionOccurrencesProvider(widget.sessionId));
+              ref.invalidate(sessionEnrollmentsProvider(widget.sessionId));
+            },
+            hero: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 44 + 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          session?.name ?? (sessionsAsync.isLoading ? '' : 'Session'),
+                          style: Fo.t(34, weight: FontWeight.w700, color: Fo.onPhoto, height: 41 / 34, spacing: -.4, shadows: Fo.photoShadow),
+                        ),
+                      ),
+                      if (session != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          [sessionDays(session).split(' · ').first, _span(session.startTime, session.durationMinutes)].where((e) => e.isNotEmpty).join(' · '),
+                          style: Fo.t(15, color: Fo.onPhotoA(.92), height: 20 / 15, shadows: Fo.photoShadow),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _present!.contains(e.playerId) ? _present!.remove(e.playerId) : _present!.add(e.playerId));
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 60),
+                child: session == null
+                    ? (sessionsAsync.isLoading
+                          ? const Padding(
+                              padding: EdgeInsets.all(40),
+                              child: Center(child: CupertinoActivityIndicator()),
+                            )
+                          : const CoachEmpty('This session isn’t available any more'))
+                    : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _body(session, players, enrollAsync.isLoading, occurrences, live, today, upcoming, rollOf)),
+              ),
+            ],
+          ),
+        ),
+        Positioned(
+          top: top + 12,
+          left: 16,
+          right: 16,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _solid,
+            builder: (context, solid, _) {
+              Widget button(IconData icon, String label, VoidCallback onTap) => AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: solid ? FoRoundButton(icon, label, onTap, key: const ValueKey('solid')) : FoGlassButton(icon: icon, label: label, onTap: onTap, key: const ValueKey('glass')),
+              );
+              return Row(
+                children: [
+                  button(LucideIcons.chevronLeft, 'Back to Sessions', () => context.pop()),
+                  const Spacer(),
+                  if (session != null) ...[
+                    button(LucideIcons.share, 'Share session', () => shareSession(session)),
+                    if (session.status != 'cancelled') ...[
+                      const SizedBox(width: 10),
+                      button(LucideIcons.pencil, 'Edit session', () => context.push('/coach/session/${session.id}/edit', extra: session)),
+                    ],
+                  ],
+                ],
+              );
             },
           ),
-      ]),
-      const SizedBox(height: 12),
-      ObButton(
-        height: 50,
-        radius: 14,
-        onPressed: _saving ? null : _save,
-        child: Text(_saving ? 'Saving…' : 'Save roll · ${_present!.length} here', style: Ob.label(17)),
-      ),
-    ]);
-  }
-}
-
-class _RosterRow extends StatelessWidget {
-  const _RosterRow({required this.enrollment});
-  final SessionEnrollment enrollment;
-
-  @override
-  Widget build(BuildContext context) {
-    final paid = enrollment.paymentStatus == 'fully_paid';
-    return ObRow(
-      enrollment.playerName ?? 'Student',
-      subtitle: 'Joined ${DateFormat('d MMM').format(enrollment.enrolledAt)}',
-      leading: ProfileImage(url: enrollment.playerAvatar, name: enrollment.playerName, size: 36, isCircle: true),
-      value: paid ? 'Paid' : 'Owes',
-      valueColor: paid ? null : Ob.warn,
+        ),
+      ],
     );
   }
-}
 
-class _OccurrenceTile extends ConsumerWidget {
-  final SessionOccurrence occurrence;
-  final CoachingSession session;
-  const _OccurrenceTile({required this.occurrence, required this.session});
+  List<Widget> _body(
+    CoachingSession s,
+    List<SessionEnrollment> players,
+    bool loadingPlayers,
+    List<SessionOccurrence> occurrences,
+    SessionOccurrence? live,
+    SessionOccurrence? today,
+    List<SessionOccurrence> upcoming,
+    SessionOccurrence? rollOf,
+  ) {
+    final paid = players.where((e) => e.paymentStatus == 'fully_paid').length;
+    final due = players.fold<double>(0, (a, e) => a + (s.pricePerSession - e.amountPaid).clamp(0, double.infinity));
+    final left = s.maxPlayers - players.length;
+    final total = s.weeks > 0 ? s.weeks : 1;
+    final now = DateTime.now();
+    final week = now.isBefore(s.startDate) ? 0 : (now.difference(s.startDate).inDays ~/ 7 + 1).clamp(1, total);
+    final roll = rollOf == null ? null : _rollFor(rollOf);
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final o = occurrence;
+    return [
+      _statusCard(s, players, live, today, roll),
+      const SizedBox(height: 12),
+      FoStats([
+        FoStat('Booked', '${players.length}', left <= 0 ? 'Full' : '$left ${left == 1 ? 'seat' : 'seats'} left', Fo.green, unit: '/ ${s.maxPlayers}'),
+        FoStat('Paid', '$paid', due > 0 ? '${kes(due)} due' : 'All paid', Fo.orange, unit: '/ ${players.length}'),
+        FoStat('Week', '$week', 'Ends ${DateFormat('d MMM').format(s.endDate)}', Fo.blue, unit: '/ $total'),
+      ]),
+      const SizedBox(height: 28),
+      if (rollOf != null && roll != null && players.isNotEmpty) ...[_roll(s, rollOf, players, roll, live: live != null), const SizedBox(height: 28)],
+      if (live == null) ...[
+        CoachHeading('Players', tone: FoTone.blue, icon: LucideIcons.users, note: players.isEmpty ? null : '${players.length} booked'),
+        const SizedBox(height: 10),
+        if (loadingPlayers && players.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CupertinoActivityIndicator()),
+          )
+        else if (players.isEmpty)
+          CoachEmpty('Nobody has booked yet', body: 'Share the session to fill it.', action: 'Share', onAction: () => shareSession(s))
+        else
+          CoachRows([
+            for (var i = 0; i < players.length; i++)
+              CoachPersonRow(
+                name: players[i].playerName ?? 'Student',
+                url: players[i].playerAvatar,
+                subtitle: 'Booked ${DateFormat('d MMM').format(players[i].enrolledAt)}',
+                trailing: players[i].paymentStatus == 'fully_paid'
+                    ? CoachBadge('Paid', color: Fo.green)
+                    : CoachBadge('Owes ${coachKes.format((s.pricePerSession - players[i].amountPaid).clamp(0, double.infinity))}', color: Fo.orange),
+                onTap: () => context.push('/coach/student/${players[i].playerId}'),
+                last: i == players.length - 1,
+              ),
+          ]),
+        const SizedBox(height: 28),
+      ],
+      ..._about(s),
+      CoachHeading('Dates', tone: FoTone.violet, icon: LucideIcons.calendarDays, note: '${upcoming.length} to go'),
+      const SizedBox(height: 10),
+      if (occurrences.isEmpty) const CoachEmpty('No dates yet') else FoList([for (final o in occurrences) _dateRow(s, o)]),
+    ];
+  }
+
+  // ── what's happening now ──────────────────────────────────────────────
+
+  Widget _statusCard(CoachingSession s, List<SessionEnrollment> players, SessionOccurrence? live, SessionOccurrence? today, Set<String>? roll) {
+    if (s.status == 'cancelled') {
+      return const CoachEmpty('This session was cancelled', body: 'Players can’t book it any more.');
+    }
+    if (live != null) {
+      final here = roll?.length ?? 0;
+      return FoGradCard(
+        tone: FoTone.pink,
+        label: 'Session on now, $here of ${players.length} here',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: Colors.white.withValues(alpha: .3), spreadRadius: 4)],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'On now${_hm(live.startTime).isEmpty ? '' : ' · started ${_hm(live.startTime)}'}',
+                  style: Fo.t(15, weight: FontWeight.w600, color: Colors.white.withValues(alpha: .95), height: 20 / 15),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '$here of ${players.length} here',
+              style: Fo.t(30, weight: FontWeight.w700, color: Colors.white, height: 38 / 30, spacing: -.2),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Tap a player to mark them. The roll locks when you end the session.',
+              style: Fo.t(15, color: Colors.white.withValues(alpha: .92), height: 20 / 15),
+            ),
+            const SizedBox(height: 14),
+            CoachCardButtons(
+              tone: FoTone.pink,
+              primary: 'End session',
+              onPrimary: _saving
+                  ? null
+                  : () async {
+                      if (!await _saveRoll(live, players)) return;
+                      if (mounted) await setOccurrenceLive(context, ref, live, start: false);
+                    },
+              secondary: _saving ? 'Saving…' : 'Save roll',
+              onSecondary: _saving
+                  ? null
+                  : () async {
+                      if (await _saveRoll(live, players) && mounted) TopNotification.showSuccess(context, 'Roll saved');
+                    },
+            ),
+          ],
+        ),
+      );
+    }
+    if (today != null) {
+      return FoGradCard(
+        tone: FoTone.green,
+        label: 'Today at ${_hm(today.startTime ?? s.startTime)}',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Today',
+              style: Fo.t(15, weight: FontWeight.w600, color: Colors.white.withValues(alpha: .88), height: 20 / 15),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Starts at ${_hm(today.startTime ?? s.startTime)}',
+              style: Fo.t(30, weight: FontWeight.w700, color: Colors.white, height: 38 / 30, spacing: -.2),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Starting tells your players you’re on, and opens the roll.',
+              style: Fo.t(15, color: Colors.white.withValues(alpha: .92), height: 20 / 15),
+            ),
+            const SizedBox(height: 14),
+            CoachCardButtons(
+              tone: FoTone.green,
+              primary: 'Start session',
+              onPrimary: () => setOccurrenceLive(context, ref, today, start: true),
+              secondary: 'Share',
+              onSecondary: () => shareSession(s),
+            ),
+          ],
+        ),
+      );
+    }
+    final next = nextOccurrence(s);
+    return FoGradCard(
+      tone: sessionTone(s),
+      label: next == null ? 'No more dates' : 'Next on ${DateFormat('EEEE d MMMM').format(next)}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            next == null ? sessionProgress(s) : 'Next',
+            style: Fo.t(15, weight: FontWeight.w600, color: Colors.white.withValues(alpha: .88), height: 20 / 15),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            next == null ? 'No more dates' : DateFormat('EEE d MMM · HH:mm').format(next),
+            style: Fo.t(30, weight: FontWeight.w700, color: Colors.white, height: 38 / 30, spacing: -.2),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            [sessionKind(s), sessionArea(s), if (s.location.isNotEmpty && s.location != sessionArea(s)) s.location].join(' · '),
+            style: Fo.t(15, color: Colors.white.withValues(alpha: .92), height: 20 / 15),
+          ),
+          const SizedBox(height: 14),
+          CoachCardButtons(
+            tone: sessionTone(s),
+            primary: 'Share the session',
+            onPrimary: () => shareSession(s),
+            secondary: next == null ? null : 'Add to calendar',
+            onSecondary: next == null ? null : () => _addToCalendar(s, next),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── the roll ──────────────────────────────────────────────────────────
+
+  Widget _roll(CoachingSession s, SessionOccurrence o, List<SessionEnrollment> players, Set<String> present, {required bool live}) {
+    final changed = _changed.contains(o.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CoachHeading(
+          live ? 'Who’s here' : 'Last roll',
+          tone: FoTone.green,
+          icon: LucideIcons.userCheck,
+          note: live ? 'Tap to mark' : '${DateFormat('EEE d MMM').format(o.date)} · ${present.length} of ${players.length}',
+        ),
+        const SizedBox(height: 10),
+        CoachRows([for (var i = 0; i < players.length; i++) _rollRow(s, o, players[i], present, last: i == players.length - 1)]),
+        if (!live && changed) ...[
+          const SizedBox(height: 12),
+          FoPress(
+            onTap: _saving
+                ? null
+                : () async {
+                    if (await _saveRoll(o, players) && mounted) TopNotification.showSuccess(context, 'Roll saved');
+                  },
+            label: 'Save roll',
+            child: Container(
+              height: 50,
+              decoration: BoxDecoration(color: Fo.green, borderRadius: BorderRadius.circular(25)),
+              child: Center(
+                child: Text(
+                  _saving ? 'Saving…' : 'Save roll · ${present.length} here',
+                  style: Fo.t(17, weight: FontWeight.w600, color: Fo.onAccent),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _rollRow(CoachingSession s, SessionOccurrence o, SessionEnrollment e, Set<String> present, {required bool last}) {
+    final here = present.contains(e.playerId);
+    final owes = e.paymentStatus != 'fully_paid';
+    return Semantics(
+      checked: here,
+      child: CoachPersonRow(
+        name: e.playerName ?? 'Student',
+        url: e.playerAvatar,
+        subtitle: here ? 'Here' : 'Not here yet',
+        last: last,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (owes) ...[CoachBadge('Owes ${coachKes.format((s.pricePerSession - e.amountPaid).clamp(0, double.infinity))}', color: Fo.orange), const SizedBox(width: 10)],
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: here ? FoTone.green.gradient : null,
+                border: here ? null : Border.all(color: Fo.chev, width: 2),
+              ),
+              child: here ? const Icon(LucideIcons.check, size: 17, color: Colors.white) : null,
+            ),
+          ],
+        ),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() {
+            here ? present.remove(e.playerId) : present.add(e.playerId);
+            _changed.add(o.id);
+          });
+        },
+      ),
+    );
+  }
+
+  // ── about ─────────────────────────────────────────────────────────────
+
+  List<Widget> _about(CoachingSession s) {
+    final terms = switch (s.paymentTerms) {
+      'upfront' => 'Pay upfront',
+      'post' => 'Pay after',
+      'split' => 'Half and half',
+      _ => null,
+    };
+    final level = s.targetSkillLevel.trim();
+    final chips = [
+      if (level.isNotEmpty && level.toLowerCase() != 'all') level else 'All levels',
+      sessionArea(s),
+      '${kes(s.pricePerSession)} a session',
+      ?terms,
+      '${s.durationMinutes} min',
+    ].where((c) => c.isNotEmpty).toList();
+    final about = s.description?.trim() ?? '';
+    return [
+      const CoachHeading('About'),
+      const SizedBox(height: 10),
+      CoachCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (about.isNotEmpty) ...[Text(about, style: Fo.t(17, height: 24 / 17)), const SizedBox(height: 12)],
+            Wrap(spacing: 8, runSpacing: 8, children: [for (final c in chips) CoachBadge(c, color: Fo.sec, height: 28)]),
+            if (s.location.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  FoCrest(s.location, size: 24, radius: 6),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(s.location, style: Fo.t(15, height: 20 / 15)),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 28),
+    ];
+  }
+
+  // ── dates ─────────────────────────────────────────────────────────────
+
+  FoRow _dateRow(CoachingSession s, SessionOccurrence o) {
     final live = o.status == 'in_progress';
     final done = o.status == 'completed';
-
-    return ObRow(
+    final cancelled = o.status == 'cancelled';
+    Widget action(String label, Color color, VoidCallback onTap) => CupertinoButton(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(44, 44),
+      onPressed: onTap,
+      child: Text(
+        label,
+        style: Fo.t(17, weight: FontWeight.w600, color: color),
+      ),
+    );
+    final dayStarted = !o.date.isAfter(DateTime.now());
+    return FoRow(
       DateFormat('EEE d MMM').format(o.date),
-      titleColor: done ? Ob.creamA(.55) : null,
-      subtitle: '${_span(o, session)}${live ? ' · on now' : ''}',
+      tone: live ? FoTone.pink : (done ? FoTone.green : (cancelled ? FoTone.grey : FoTone.violet)),
+      icon: live ? LucideIcons.radio : (done ? LucideIcons.check : (cancelled ? LucideIcons.x : LucideIcons.calendar)),
+      subtitle: [_span(o.startTime ?? s.startTime, s.durationMinutes, end: o.endTime), if (live) 'on now', if (cancelled) 'cancelled'].where((e) => e.isNotEmpty).join(' · '),
       trailing: o.status == 'upcoming'
-          ? Row(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(
-                tooltip: 'Add to calendar',
-                onPressed: _addToCalendar,
-                icon: Icon(LucideIcons.calendarPlus, color: Ob.creamA(.6), size: 20),
-              ),
-              if (!o.date.isAfter(DateTime.now()))
-              CupertinoButton(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(44, 44),
-                onPressed: () => setOccurrenceLive(context, ref, o, start: true),
-                child: Text('Start', style: Ob.body(17, weight: FontWeight.w600, color: Ob.lime)),
-              ),
-            ])
+          ? (dayStarted
+                ? action('Start', Fo.green, () => setOccurrenceLive(context, ref, o, start: true))
+                : IconButton(
+                    tooltip: 'Add to calendar',
+                    onPressed: () => _addToCalendar(s, _at(o, s)),
+                    icon: Icon(LucideIcons.calendarPlus, color: Fo.sec, size: 20),
+                  ))
           : live
-              ? CupertinoButton(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(44, 44),
-                  onPressed: () => setOccurrenceLive(context, ref, o, start: false),
-                  child: Text('End', style: Ob.body(17, weight: FontWeight.w600, color: Ob.warn)),
-                )
-              : done
-                  ? const Icon(CupertinoIcons.checkmark_circle_fill, color: Ob.lime, size: 22)
-                  : null,
+          ? action('End', Fo.destructive, () => setOccurrenceLive(context, ref, o, start: false))
+          : const SizedBox.shrink(),
     );
   }
 
-  /// "16:00 to 17:30": the date's own times, or the session's when the date has none.
-  static String _span(SessionOccurrence o, CoachingSession s) {
-    String hm(String? t) => t == null || t.length < 5 ? '' : t.substring(0, 5);
-    final start = hm(o.startTime).isNotEmpty ? hm(o.startTime) : hm(s.startTime);
-    var end = hm(o.endTime);
-    if (end.isEmpty && start.isNotEmpty) {
-      final p = start.split(':');
-      final t = DateTime(2000, 1, 1, int.parse(p[0]), int.parse(p[1])).add(Duration(minutes: s.durationMinutes));
-      end = DateFormat.Hm().format(t);
-    }
-    return start.isEmpty ? '' : '$start to $end';
+  static DateTime _at(SessionOccurrence o, CoachingSession s) {
+    final p = (o.startTime ?? s.startTime).split(':');
+    return DateTime(o.date.year, o.date.month, o.date.day, int.tryParse(p.first) ?? 0, p.length > 1 ? int.tryParse(p[1]) ?? 0 : 0);
   }
 
-  void _addToCalendar() {
-    final parts = (occurrence.startTime ?? session.startTime).split(':');
-    final start = DateTime(occurrence.date.year, occurrence.date.month, occurrence.date.day,
-        int.tryParse(parts.first) ?? 0, parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0);
-    Add2Calendar.addEvent2Cal(Event(
-      title: 'Golf Session: ${session.name}',
-      description: 'Coaching session at ${session.location}',
-      location: session.location,
-      startDate: start,
-      endDate: start.add(Duration(minutes: session.durationMinutes)),
-    ));
+  void _addToCalendar(CoachingSession s, DateTime start) {
+    Add2Calendar.addEvent2Cal(
+      Event(
+        title: s.name,
+        description: 'Coaching session${s.location.isEmpty ? '' : ' at ${s.location}'}',
+        location: s.location,
+        startDate: start,
+        endDate: start.add(Duration(minutes: s.durationMinutes)),
+      ),
+    );
   }
+}
+
+String _hm(String? t) => t == null || t.length < 5 ? '' : t.substring(0, 5);
+
+/// "17:30 to 19:00".
+String _span(String? start, int minutes, {String? end}) {
+  final s = _hm(start);
+  if (s.isEmpty) return '';
+  var e = _hm(end);
+  if (e.isEmpty) {
+    final p = s.split(':');
+    e = DateFormat.Hm().format(DateTime(2000, 1, 1, int.parse(p[0]), int.parse(p[1])).add(Duration(minutes: minutes)));
+  }
+  return '$s to $e';
 }
 
 /// Starts or ends one date of a session, after the coach confirms.

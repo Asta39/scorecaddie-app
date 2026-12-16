@@ -23,9 +23,8 @@ import '../../widgets/top_notification.dart';
 import '../../widgets/coaching_panel.dart';
 import '../../widgets/folio/folio.dart';
 import '../../widgets/loading_spinner.dart';
-import '../onboarding/ob_app.dart';
-import '../onboarding/ob_style.dart';
 import '../social/friend_code.dart';
+import '../provider/coach_you_screen.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -89,7 +88,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final statsAsync = ref.watch(advancedStatsProvider);
     final role = profileAsync.valueOrNull?.role;
     if (profileAsync.hasValue && role == 'coach') {
-      return _buildDarkCoach(context, profileAsync.valueOrNull);
+      return CoachYouScreen(profile: profileAsync.valueOrNull, photo: _imageFile?.path, onPickPhoto: _pickImage);
     }
     if (profileAsync.hasValue && role != 'caddie') {
       return _buildDarkPlayer(context, profileAsync.valueOrNull, statsAsync.valueOrNull);
@@ -922,112 +921,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   // ── Coach profile (dark, gold) ─────────────────────────────────────────────
 
-
-  Widget _buildDarkCoach(BuildContext context, UserProfile? profile) {
-    final provider = ref.watch(currentProviderProvider).valueOrNull;
-    final stats = ref.watch(coachProfileStatsProvider).valueOrNull;
-    final reviews = profile?.uid == null ? null : ref.watch(providerReviewsProvider(profile!.uid!));
-    final specs = _parseList(provider?.specializationsJson);
-
-    return Scaffold(
-      backgroundColor: Ob.bg,
-      body: AnnotatedRegion(
-        value: Ob.overlay,
-        child: DefaultTextStyle(
-          style: Ob.textBase,
-          child: SafeArea(
-            bottom: false,
-            child: ListView(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 40 + MediaQuery.of(context).padding.bottom),
-            children: [
-              ObTabHeader('You', actions: [
-                if (provider != null)
-                  ObIconButton(
-                    icon: LucideIcons.share,
-                    label: 'Share my profile',
-                    onPressed: () => UrlHelper.shareProfile(userId: provider.userId, name: provider.name, role: provider.role),
-                  ),
-                ObIconButton(icon: LucideIcons.settings, label: 'Settings', onPressed: () => context.push('/profile/settings')),
-              ]),
-              const SizedBox(height: 14),
-              Row(children: [
-                Semantics(
-                  button: true,
-                  label: 'Change profile photo',
-                  excludeSemantics: true,
-                  child: GestureDetector(
-                    onTap: _pickImage,
-                    child: ProfileImage(url: _imageFile?.path ?? profile?.avatarUrl, name: profile?.name, size: 64, isCircle: true),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(profile?.name ?? 'Coach', maxLines: 2, overflow: TextOverflow.ellipsis, style: Ob.display(24, height: 1.15)),
-                    Text(
-                      ['Coach', if (provider != null && provider.experience > 0) '${provider.experience} years', if (provider?.price != null && provider!.price! > 0) 'KES ${provider.price!.toStringAsFixed(0)}/hr'].join(' · '),
-                      style: Ob.body(15, color: Ob.creamA(.6)),
-                    ),
-                  ]),
-                ),
-              ]),
-              const SizedBox(height: 22),
-              ObGroup(header: 'Your numbers', children: [
-                ObRow('Rating', value: ((stats?['rating'] ?? 0) as num).toStringAsFixed(1)),
-                ObRow('Students', value: '${stats?['students'] ?? 0}', onTap: () => context.go('/coach/students')),
-                ObRow('Profile views', value: '${stats?['views'] ?? 0}'),
-                ObRow('New in 30 days', value: '${stats?['activity'] ?? 0}'),
-              ]),
-              const SizedBox(height: 22),
-              ObGroup(
-                header: 'About you',
-                footer: specs.isEmpty ? null : 'Teaches ${specs.join(', ').toLowerCase()}.',
-                children: [
-                  ObRow(
-                    (provider?.bio?.isNotEmpty ?? false) ? provider!.bio! : 'Add a short bio',
-                    titleColor: (provider?.bio?.isNotEmpty ?? false) ? null : Ob.lime,
-                    subtitle: (provider?.bio?.isNotEmpty ?? false) ? null : 'So players know what you teach',
-                    onTap: () => context.push('/profile/settings'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 22),
-              if (reviews == null || (reviews.isLoading && !reviews.hasValue))
-                const Center(child: CupertinoActivityIndicator(color: Ob.lime))
-              else
-                ObGroup(header: 'Reviews', children: [
-                  if ((reviews.valueOrNull ?? const []).isEmpty) const ObRow('No reviews yet', subtitle: 'Reviews from your players show up here'),
-                  for (final r in (reviews.valueOrNull ?? const []).take(3))
-                    ObRow(r.playerName, subtitle: r.comment, value: '${'★' * r.rating.round()}'),
-                ]),
-              const SizedBox(height: 22),
-              ObGroup(header: 'Account', children: [
-                _darkRow(LucideIcons.userPen, 'Edit coaching profile', 'Bio, rates, specialities', () => context.push('/profile/settings')),
-                _darkRow(LucideIcons.briefcase, 'Bag', 'Clubs you teach with', () => context.push('/profile/bag')),
-              ]),
-              const SizedBox(height: 22),
-              ObGroup(children: [
-                _darkRow(LucideIcons.logOut, 'Sign out', null, () async {
-                  await ref.read(supabaseAuthServiceProvider).signOut();
-                  if (context.mounted) context.go('/auth');
-                }, color: Ob.warn),
-              ]),
-            ],
-          ),
-          )
-        ),
-      ),
-    );
-  }
-
-  Widget _darkRow(IconData icon, String title, String? sub, VoidCallback onTap, {Color? color}) => ObRow(
-        title,
-        subtitle: sub,
-        titleColor: color == Ob.warn ? Ob.destructive : null,
-        leading: ObRowIcon(icon, color == Ob.warn ? const Color(0xFFFF3B30) : const Color(0xFF8E8E93)),
-        onTap: onTap,
-      );
 
   Widget _buildPlayerProfile(BuildContext context, UserProfile? profile, AdvancedStats? stats) {
     return SingleChildScrollView(

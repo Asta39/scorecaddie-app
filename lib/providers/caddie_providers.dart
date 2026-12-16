@@ -141,6 +141,11 @@ final allProvidersProvider = StreamProvider<List<db.Provider>>((ref) {
 
 final specificProviderProvider = StreamProvider.family<db.Provider?, String>((ref, userId) {
   if (AppConfig.demoMode && userId.startsWith('demo-pro-')) return Stream.value(DemoClub.pros.where((p) => p.userId == userId).firstOrNull);
+  // Demo coach: their own page is the demo profile, not whatever the signed-in
+  // account holds on the server.
+  if (AppConfig.demoCoach && ref.watch(authStateProvider).valueOrNull?.id == userId) {
+    return Stream.value(DemoCoachingService.provider(userId));
+  }
   final supabase = ref.watch(supabaseClientProvider);
   
   final userStream = Stream.fromFuture(

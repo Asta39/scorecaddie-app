@@ -2,17 +2,22 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../core/database/database.dart' as db;
 import '../../core/models/coaching_model.dart';
 import '../../providers/app_providers.dart';
+import '../../widgets/folio/folio.dart';
 import '../../widgets/top_notification.dart';
-import '../onboarding/ob_app.dart';
+import '../auth/setup_kit.dart';
 import '../onboarding/ob_style.dart';
-import '../onboarding/ob_forms.dart';
+import 'coach_kit.dart';
 
-/// Create a coaching session, or edit one when [session] is given.
+/// Coach · New session, as on the design canvas; also edits a session when
+/// [session] is given. Name and what it covers, the kind of session, size and
+/// price, where and for whom, when, and how players pay.
 class SessionForm extends ConsumerStatefulWidget {
   const SessionForm({super.key, this.session});
   final CoachingSession? session;
@@ -24,24 +29,25 @@ class SessionForm extends ConsumerStatefulWidget {
 class _SessionFormState extends ConsumerState<SessionForm> {
   static const _types = ['Group', '1-on-1', 'Clinic', 'Camp'];
   static const _areas = ['Driving Range', 'Putting Green', 'Bunker Area', 'Chipping Green', 'On-Course'];
+  static const _areaLabels = {'Driving Range': 'Driving range', 'Putting Green': 'Putting green', 'Bunker Area': 'Bunker', 'Chipping Green': 'Chipping green', 'On-Course': 'On the course'};
   static const _levels = ['All', 'Beginner', 'Intermediate', 'Advanced'];
   static const _durations = [30, 60, 90, 120, 180];
   static const _weekOptions = [1, 2, 3, 4, 6, 8, 10, 12];
-  static const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   static const _terms = [
     ('upfront', 'Pay upfront', 'Players pay the full price when they book'),
     ('post', 'Pay after', 'Players pay once the sessions are done'),
-    ('split', 'Half and half', '50% when they book, 50% at the end'),
+    ('split', 'Half and half', 'Half to book, the rest at the end'),
   ];
 
-  final _formKey = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.session?.name ?? '');
   late final _description = TextEditingController(text: widget.session?.description ?? '');
   late final _price = TextEditingController(text: widget.session == null ? '' : widget.session!.pricePerSession.toStringAsFixed(0));
-  late final _location = TextEditingController(text: widget.session?.location ?? '');
   late final _prerequisites = TextEditingController(text: widget.session?.prerequisites ?? '');
   late final _cancellation = TextEditingController(text: widget.session?.cancellationPolicy ?? '');
 
+  late String _location = widget.session?.location ?? '';
   late int _maxPlayers = widget.session?.maxPlayers ?? 6;
   late int _weeks = widget.session?.weeks ?? 4;
   late DateTime _startDate = widget.session?.startDate ?? DateTime.now().add(const Duration(days: 1));
@@ -68,20 +74,31 @@ class _SessionFormState extends ConsumerState<SessionForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _description, _price, _location, _prerequisites, _cancellation]) {
+    for (final c in [_name, _description, _price, _prerequisites, _cancellation]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  /// Every date the session will run on, from the start date for [_weeks] weeks.
+  List<DateTime> get _dates {
+    final start = DateTime(_startDate.year, _startDate.month, _startDate.day);
+    return [
+      for (var i = 0; i < _weeks * 7; i++)
+        if (_days.contains(start.add(Duration(days: i)).weekday)) start.add(Duration(days: i)),
+    ];
+  }
+
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (_days.isEmpty) {
-      TopNotification.showError(context, 'Pick at least one day of the week');
-      return;
-    }
-    if (_methods.isEmpty) {
-      TopNotification.showError(context, 'Add how players pay you');
+    final missing = [
+      if (_name.text.trim().isEmpty) 'a name',
+      if ((double.tryParse(_price.text) ?? 0) <= 0) 'a price',
+      if (_location.trim().isEmpty) 'the club',
+      if (_days.isEmpty) 'at least one day',
+      if (_methods.isEmpty) 'how players pay you',
+    ];
+    if (missing.isNotEmpty) {
+      TopNotification.showError(context, 'Add ${missing.length == 1 ? missing.first : '${missing.sublist(0, missing.length - 1).join(', ')} and ${missing.last}'}');
       return;
     }
     setState(() => _busy = true);
@@ -95,7 +112,7 @@ class _SessionFormState extends ConsumerState<SessionForm> {
           maxPlayers: _maxPlayers,
           price: double.tryParse(_price.text) ?? 0,
           durationMinutes: _duration,
-          location: _location.text.trim(),
+          location: _location.trim(),
           daysOfWeek: _days,
           startTime: _startTime,
           weeks: _weeks,
@@ -117,7 +134,7 @@ class _SessionFormState extends ConsumerState<SessionForm> {
           maxPlayers: _maxPlayers,
           price: double.tryParse(_price.text) ?? 0,
           durationMinutes: _duration,
-          location: _location.text.trim(),
+          location: _location.trim(),
           daysOfWeek: _days,
           startTime: _startTime,
           weeks: _weeks,
@@ -171,48 +188,134 @@ class _SessionFormState extends ConsumerState<SessionForm> {
     }
   }
 
+  // ── pickers ───────────────────────────────────────────────────────────
+
+  Future<void> _wheel(String title, Widget picker) => showModalBottomSheet<void>(
+        context: context,
+        useRootNavigator: true,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) => FoSheet(
+          title: title,
+          footer: SetupButton('Done', onTap: () => Navigator.pop(ctx)),
+          children: [SizedBox(height: 216, child: picker)],
+        ),
+      );
+
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final first = _editing && _startDate.isBefore(now) ? _startDate : DateTime(now.year, now.month, now.day);
     var picked = _startDate.isBefore(first) ? first : _startDate;
-    await _wheel(CupertinoDatePicker(
-      mode: CupertinoDatePickerMode.date,
-      initialDateTime: picked,
-      minimumDate: first,
-      maximumDate: now.add(const Duration(days: 365)),
-      onDateTimeChanged: (d) => picked = d,
-    ));
+    await _wheel(
+      'Starts',
+      CupertinoDatePicker(
+        mode: CupertinoDatePickerMode.date,
+        initialDateTime: picked,
+        minimumDate: first,
+        maximumDate: now.add(const Duration(days: 365)),
+        onDateTimeChanged: (d) => picked = d,
+      ),
+    );
     setState(() => _startDate = picked);
   }
 
   Future<void> _pickTime() async {
     final n = DateTime.now();
     var picked = DateTime(n.year, n.month, n.day, _startTime.hour, _startTime.minute);
-    await _wheel(CupertinoDatePicker(
-      mode: CupertinoDatePickerMode.time,
-      use24hFormat: true,
-      minuteInterval: 5,
-      initialDateTime: picked.subtract(Duration(minutes: picked.minute % 5)),
-      onDateTimeChanged: (d) => picked = d,
-    ));
+    await _wheel(
+      'Time',
+      CupertinoDatePicker(
+        mode: CupertinoDatePickerMode.time,
+        use24hFormat: true,
+        minuteInterval: 5,
+        initialDateTime: picked.subtract(Duration(minutes: picked.minute % 5)),
+        onDateTimeChanged: (d) => picked = d,
+      ),
+    );
     setState(() => _startTime = TimeOfDay(hour: picked.hour, minute: picked.minute));
   }
 
-  Future<void> _wheel(Widget picker) => showObSheet<void>(
-        context,
-        (ctx) => ObSheet(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SizedBox(height: 216, child: picker),
-            const SizedBox(height: 8),
-            ObButton(height: 50, radius: 14, onPressed: () => Navigator.pop(ctx), child: Text('Done', style: Ob.label(17))),
-          ]),
-        ),
-      );
+  Future<void> _choose(String title, List<String> options, String selected, ValueChanged<String> onPick) async {
+    final v = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(title),
+        actions: [
+          for (final o in options)
+            CupertinoActionSheetAction(isDefaultAction: o == selected, onPressed: () => Navigator.pop(ctx, o), child: Text(o)),
+        ],
+        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+      ),
+    );
+    if (v != null) setState(() => onPick(v));
+  }
+
+  /// Picks the club from the courses on the phone.
+  Future<void> _pickClub() async {
+    final user = ref.read(authStateProvider).valueOrNull;
+    List<db.Course> courses = const [];
+    try {
+      courses = await ref.read(databaseProvider).getAllCourses(user?.id);
+    } catch (_) {}
+    if (!mounted) return;
+    final names = {for (final c in courses) c.name: c.location}.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+    final query = TextEditingController();
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) {
+          final q = query.text.trim().toLowerCase();
+          final shown = names.where((e) => q.isEmpty || e.key.toLowerCase().contains(q) || e.value.toLowerCase().contains(q)).toList();
+          return FoSheet(
+            title: 'Where you coach',
+            subtitle: 'The club players come to',
+            children: [
+              SetupField(
+                controller: query,
+                hint: 'Search clubs',
+                onChanged: (_) => set(() {}),
+                suffix: Padding(padding: const EdgeInsets.only(right: 10), child: Icon(LucideIcons.search, size: 18, color: Fo.sec)),
+              ),
+              const SizedBox(height: 14),
+              if (shown.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                  child: Text(names.isEmpty ? 'No clubs on this phone yet.' : 'No club matches “${query.text.trim()}”.', style: Fo.t(15, color: Fo.sec)),
+                )
+              else
+                FoList(color: Fo.sheetCard, [
+                  for (final e in shown)
+                    FoRow(
+                      e.key,
+                      leading: FoCrest(e.key, size: 36),
+                      subtitle: e.value.isEmpty ? null : e.value,
+                      trailing: SetupRadio(on: e.key == _location),
+                      onTap: () => Navigator.pop(ctx, e.key),
+                    ),
+                ]),
+            ],
+          );
+        },
+      ),
+    );
+    Future.delayed(const Duration(seconds: 1), query.dispose);
+    if (picked != null) setState(() => _location = picked);
+  }
 
   static String _methodLine(PaymentMethod m) => switch (m.type) {
         'paybill' => 'Business ${m.number} · account ${m.account}${m.name.isEmpty ? '' : ' · ${m.name}'}',
-        'cash' => 'Paid in person',
-        _ => '${m.number}${m.name.isEmpty ? '' : ' · ${m.name}'}',
+        'cash' => 'Record it when you receive it',
+        _ => m.name.isEmpty ? m.number : m.name,
+      };
+
+  static String _methodTitle(PaymentMethod m) => switch (m.type) {
+        'send_money' => 'M-Pesa ${m.number}',
+        'paybill' => 'M-Pesa Paybill ${m.number}',
+        'till' => 'M-Pesa Till ${m.number}',
+        _ => 'Cash in person',
       };
 
   /// Adds a payment method, or edits (or removes) the one at [index].
@@ -222,60 +325,55 @@ class _SessionFormState extends ConsumerState<SessionForm> {
     final number = TextEditingController(text: old?.number);
     final account = TextEditingController(text: old?.account);
     final name = TextEditingController(text: old?.name);
-    final result = await showObSheet<Object>(
-      context,
-      (ctx) => StatefulBuilder(
-        builder: (ctx, set) {
-          Widget field(TextEditingController c, String label, String hint, {TextInputType? keyboard}) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: TextField(
-                  controller: c,
-                  keyboardType: keyboard,
-                  cursorColor: Ob.lime,
-                  style: Ob.body(17),
-                  decoration: obInput(label, hint: hint),
+    final result = await showModalBottomSheet<Object>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => FoSheet(
+          title: index == null ? 'Add a way to pay' : 'Edit payment',
+          footer: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SetupButton('Save', onTap: () {
+              if (type != 'cash' && number.text.trim().isEmpty) return;
+              if (type == 'paybill' && account.text.trim().isEmpty) return;
+              Navigator.pop(
+                ctx,
+                PaymentMethod(
+                  type: type,
+                  number: type == 'cash' ? '' : number.text.trim(),
+                  account: type == 'paybill' ? account.text.trim() : '',
+                  name: type == 'cash' ? '' : name.text.trim(),
                 ),
               );
-          return ObSheet(
-            title: index == null ? 'Add a way to pay' : 'Edit payment',
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              ObGooSegmented<String>(
-                options: const [('send_money', 'Send money'), ('paybill', 'Paybill'), ('till', 'Till'), ('cash', 'Cash')],
-                selected: type,
-                onChanged: (v) => set(() => type = v),
-                fontSize: 13,
+            }),
+            if (index != null)
+              CupertinoButton(onPressed: () => Navigator.pop(ctx, 'remove'), child: Text('Remove', style: Fo.t(17, color: Fo.destructive))),
+          ]),
+          children: [
+            FoSegmented<String>(
+              options: const [('send_money', 'Send money'), ('paybill', 'Paybill'), ('till', 'Till'), ('cash', 'Cash')],
+              selected: type,
+              onChanged: (v) => set(() => type = v),
+            ),
+            const SizedBox(height: 16),
+            if (type != 'cash') ...[
+              SetupField(
+                controller: number,
+                label: switch (type) { 'paybill' => 'Business number', 'till' => 'Till number', _ => 'Phone number' },
+                hint: type == 'send_money' ? '0712 345 678' : '123456',
+                keyboard: TextInputType.phone,
               ),
-              const SizedBox(height: 14),
-              if (type != 'cash') ...[
-                field(number, switch (type) { 'paybill' => 'Business number', 'till' => 'Till number', _ => 'Phone number' },
-                    type == 'send_money' ? '0712 345 678' : '123456', keyboard: TextInputType.phone),
-                if (type == 'paybill') field(account, 'Account number', 'Your name or code'),
-                field(name, 'Name players will see', 'As M-Pesa shows it'),
-              ] else
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Text('Players pay you in person. Record it when you receive it.', style: Ob.body(15, color: Ob.creamA(.6))),
-                ),
-              ObButton(
-                height: 50,
-                radius: 14,
-                onPressed: () {
-                  if (type != 'cash' && number.text.trim().isEmpty) return;
-                  if (type == 'paybill' && account.text.trim().isEmpty) return;
-                  Navigator.pop(ctx, PaymentMethod(
-                    type: type,
-                    number: type == 'cash' ? '' : number.text.trim(),
-                    account: type == 'paybill' ? account.text.trim() : '',
-                    name: type == 'cash' ? '' : name.text.trim(),
-                  ));
-                },
-                child: Text('Save', style: Ob.label(17)),
+              if (type == 'paybill') ...[const SizedBox(height: 12), SetupField(controller: account, label: 'Account number', hint: 'Your name or code')],
+              const SizedBox(height: 12),
+              SetupField(controller: name, label: 'Name players will see', hint: 'As M-Pesa shows it', caps: TextCapitalization.words),
+            ] else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text('Players pay you in person. Record it when you receive it.', style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
               ),
-              if (index != null)
-                CupertinoButton(onPressed: () => Navigator.pop(ctx, 'remove'), child: Text('Remove', style: Ob.body(17, color: Ob.warn))),
-            ]),
-          );
-        },
+          ],
+        ),
       ),
     );
     // After the sheet's closing animation, which still draws the fields.
@@ -294,208 +392,217 @@ class _SessionFormState extends ConsumerState<SessionForm> {
     });
   }
 
-  Future<void> _choose(String title, List<String> options, String selected, ValueChanged<String> onPick) async {
-    final v = await showCupertinoModalPopup<String>(
-      context: context,
-      builder: (ctx) => CupertinoActionSheet(
-        title: Text(title),
-        actions: [
-          for (final o in options)
-            CupertinoActionSheetAction(isDefaultAction: o == selected, onPressed: () => Navigator.pop(ctx, o), child: Text(o)),
-        ],
-        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-      ),
-    );
-    if (v != null) setState(() => onPick(v));
-  }
+  // ── page ──────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final price = double.tryParse(_price.text) ?? 0;
-    final full = price * _maxPlayers * _days.length * _weeks;
-    final kes = NumberFormat('#,###');
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: Ob.overlay,
-      child: Scaffold(
-        backgroundColor: Ob.bg,
-        body: DefaultTextStyle(
-          style: Ob.textBase,
-          child: SafeArea(
-            bottom: false,
-            child: Form(
-              key: _formKey,
-              child: Column(children: [
-                Expanded(
-                  child: ListView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                    children: [
-                      ObTopBar(_editing ? 'Edit session' : 'New session', onBack: () => context.pop()),
-                      const SizedBox(height: 14),
-                      ObGroup(children: [
-                        _field(_name, 'Name', hint: 'Short game in 6 weeks', required: true),
-                        _field(_description, 'What you’ll cover', hint: 'Optional', maxLines: 3),
-                      ]),
-                      const SizedBox(height: 22),
-                      ObGooSegmented<String>(
-                        options: [for (final t in _types) (t, t)],
-                        selected: _type,
-                        onChanged: (v) => setState(() {
-                          _type = v;
-                          if (v == '1-on-1') _maxPlayers = 1;
-                        }),
-                      ),
-                      const SizedBox(height: 22),
-                      ObGroup(header: 'Size and price', footer: 'If every seat fills: KES ${kes.format(full)}.', children: [
-                        ObRow('Players', trailing: _stepper(_maxPlayers, 1, 40, (v) => setState(() => _maxPlayers = v))),
-                        _field(_price, 'KES a session', hint: '1500', keyboard: TextInputType.number, required: true, onChanged: (_) => setState(() {})),
-                      ]),
-                      const SizedBox(height: 22),
-                      ObGroup(header: 'Where', children: [
-                        _field(_location, 'Club', hint: 'Karen Country Club', required: true),
-                        ObRow('Area', value: _area, onTap: () => _choose('Where at the club', _areas, _area, (v) => _area = v)),
-                        ObRow('Level', value: _level, onTap: () => _choose('Level', _levels, _level, (v) => _level = v)),
-                      ]),
-                      const SizedBox(height: 22),
-                      ObGroup(header: 'When', children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                          child: Row(children: [
-                            for (var d = 1; d <= 7; d++) ...[
-                              if (d > 1) const SizedBox(width: 6),
-                              Expanded(
-                                child: Semantics(
-                                  button: true,
-                                  selected: _days.contains(d),
-                                  label: _dayNames[d - 1],
-                                  child: GestureDetector(
-                                    onTap: () => setState(() => _days.contains(d) ? _days.remove(d) : _days.add(d)),
-                                    child: Container(
-                                      height: 40,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(color: _days.contains(d) ? Ob.lime : Ob.field, borderRadius: BorderRadius.circular(10)),
-                                      child: Text(_dayNames[d - 1], style: Ob.body(13, weight: FontWeight.w600, color: _days.contains(d) ? Ob.ink : Ob.cream)),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ]),
-                        ),
-                        ObRow('Starts', value: DateFormat('EEE d MMM').format(_startDate), onTap: _pickDate),
-                        ObRow('Time', value: _startTime.format(context), onTap: _pickTime),
-                        ObRow('Length', value: '$_duration min',
-                            onTap: () => _choose('Each session', [for (final d in _durations) '$d min'], '$_duration min', (v) => _duration = int.parse(v.split(' ').first))),
-                        ObRow('Runs for', value: '$_weeks ${_weeks == 1 ? 'week' : 'weeks'}',
-                            onTap: () => _choose('Runs for', [for (final w in _weekOptions) '$w wk'], '$_weeks wk', (v) => _weeks = int.parse(v.split(' ').first))),
-                      ]),
-                      const SizedBox(height: 22),
-                      ObGroup(header: 'Payment', children: [
-                        for (final (val, title, sub) in _terms)
-                          ObRow(title,
-                              subtitle: sub,
-                              trailing: _paymentTerms == val ? const Icon(CupertinoIcons.checkmark_alt, color: Ob.lime, size: 22) : const SizedBox(width: 22),
-                              onTap: () => setState(() => _paymentTerms = val)),
-                      ]),
-                      const SizedBox(height: 22),
-                      ObGroup(
-                        header: 'How players pay',
-                        footer: 'Players see these with a copy button. You record each payment from the M-Pesa message.',
-                        children: [
-                          for (final (i, m) in _methods.indexed)
-                            ObRow(m.label,
-                                subtitle: _methodLine(m),
-                                leading: ObRowIcon(m.type == 'cash' ? LucideIcons.banknote : LucideIcons.smartphone, m.type == 'cash' ? const Color(0xFFB7791F) : Ob.lime),
-                                onTap: () => _editMethod(i)),
-                          ObRow('Add a way to pay', titleColor: Ob.lime, onTap: () => _editMethod(null)),
-                        ],
-                      ),
-                      const SizedBox(height: 22),
-                      ObGroup(header: 'Good to know', children: [
-                        _field(_prerequisites, 'Bring', hint: 'Own wedge, basic grip'),
-                        _field(_cancellation, 'Cancelling', hint: '24h notice required'),
-                      ]),
-                      if (_editing) ...[
-                        const SizedBox(height: 22),
-                        ObGroup(children: [
-                          ObRow('Cancel this session',
-                              titleColor: Ob.warn,
-                              onTap: _busy || widget.session!.status == 'cancelled' ? null : _cancelSession),
-                        ]),
-                      ],
-                    ],
-                  ),
+    final dates = _dates;
+    return SetupPage(
+      onBack: () => context.pop(),
+      title: _editing ? 'Edit session' : 'New session',
+      subtitle: _editing ? 'Players see changes straight away' : 'Players see it once you publish',
+      button: SetupButton(_editing ? 'Save changes' : 'Publish session', onTap: _busy ? null : _save, busy: _busy),
+      children: [
+        SetupCard(children: [
+          SetupField(controller: _name, label: 'Name', hint: 'Short game in 6 weeks', caps: TextCapitalization.sentences, action: TextInputAction.next),
+          SetupField(controller: _description, label: 'What you’ll cover', hint: 'Optional', lines: 3, caps: TextCapitalization.sentences),
+        ]),
+        const SizedBox(height: 28),
+        _section('Type', FoTone.blue, LucideIcons.layoutGrid, [
+          SetupChips([
+            for (final t in _types)
+              SetupChip(t, on: _type == t, onTap: () => setState(() {
+                    _type = t;
+                    if (t == '1-on-1') _maxPlayers = 1;
+                  })),
+          ]),
+        ]),
+        _section('Size and price', FoTone.orange, LucideIcons.users, [
+          Row(children: [
+            Expanded(child: _label('Players', 'Most you’ll take')),
+            _round(LucideIcons.minus, 'Fewer players', _maxPlayers > 1 ? () => setState(() => _maxPlayers--) : null),
+            SizedBox(width: 44, child: Text('$_maxPlayers', textAlign: TextAlign.center, style: Fo.t(17, weight: FontWeight.w600))),
+            _round(LucideIcons.plus, 'More players', _maxPlayers < 40 ? () => setState(() => _maxPlayers++) : null),
+          ]),
+          Divider(height: 1, thickness: 1, color: Fo.sep),
+          Row(children: [
+            Expanded(child: _label('Price', 'For each player, each session')),
+            Text('KES ', style: Fo.t(22, weight: FontWeight.w700, color: Fo.sec, height: 28 / 22)),
+            SizedBox(
+              width: 96,
+              child: TextField(
+                controller: _price,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+                textAlign: TextAlign.right,
+                onChanged: (_) => setState(() {}),
+                cursorColor: Fo.green,
+                style: Fo.t(22, weight: FontWeight.w700, height: 28 / 22),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  hintText: '1,500',
+                  hintStyle: Fo.t(22, weight: FontWeight.w700, color: Fo.chev, height: 28 / 22),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 10 + MediaQuery.of(context).padding.bottom),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: ObButton(
-                      height: 54,
-                      radius: 14,
-                      onPressed: _busy ? null : _save,
-                      child: Text(_busy ? 'Saving…' : (_editing ? 'Save changes' : 'Publish session'), style: Ob.label(17)),
+              ),
+            ),
+          ]),
+        ]),
+        _section('Where and who', FoTone.green, LucideIcons.mapPin, [
+          FoPress(
+            onTap: _pickClub,
+            label: _location.isEmpty ? 'Pick the club' : 'Club, $_location. Change',
+            child: Row(children: [
+              _location.isEmpty ? const FoTile(FoTone.grey, LucideIcons.plus, size: 30, iconSize: 17) : FoCrest(_location, size: 30, radius: 8),
+              const SizedBox(width: 12),
+              Expanded(child: Text(_location.isEmpty ? 'Pick the club' : _location, style: Fo.t(17, color: _location.isEmpty ? Fo.green : null))),
+              Icon(LucideIcons.chevronRight, size: 18, color: Fo.chev),
+            ]),
+          ),
+          Divider(height: 1, thickness: 1, color: Fo.sep),
+          const SetupLabel('Where at the club'),
+          SetupChips([for (final a in _areas) SetupChip(_areaLabels[a]!, on: _area == a, onTap: () => setState(() => _area = a))]),
+          const SetupLabel('Level'),
+          SetupChips([for (final l in _levels) SetupChip(l == 'All' ? 'All levels' : l, on: _level == l, onTap: () => setState(() => _level = l))]),
+        ]),
+        _section('When', FoTone.violet, LucideIcons.calendar, [
+          Row(children: [
+            for (var d = 1; d <= 7; d++) ...[
+              if (d > 1) const SizedBox(width: 6),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: _days.contains(d),
+                  label: _dayNames[d - 1],
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _days.contains(d) ? _days.remove(d) : _days.add(d));
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: _days.contains(d) ? setupSel : Fo.fill, borderRadius: BorderRadius.circular(12)),
+                      child: Text(_dayLetters[d - 1], style: Fo.t(15, weight: FontWeight.w600, color: _days.contains(d) ? setupSelFg : null)),
                     ),
                   ),
                 ),
-              ]),
+              ),
+            ],
+          ]),
+          Row(children: [
+            Expanded(child: _tile('Starts', DateFormat('EEE d MMM').format(_startDate), _pickDate)),
+            const SizedBox(width: 8),
+            Expanded(child: _tile('Time', _startTime.format(context), _pickTime)),
+          ]),
+          Row(children: [
+            Expanded(
+              child: _tile('Each one', '$_duration min',
+                  () => _choose('Each session', [for (final d in _durations) '$d min'], '$_duration min', (v) => _duration = int.parse(v.split(' ').first))),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _tile('Runs for', '$_weeks ${_weeks == 1 ? 'week' : 'weeks'}',
+                  () => _choose('Runs for', [for (final w in _weekOptions) '$w ${w == 1 ? 'week' : 'weeks'}'], '$_weeks ${_weeks == 1 ? 'week' : 'weeks'}', (v) => _weeks = int.parse(v.split(' ').first))),
+            ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              dates.isEmpty
+                  ? 'Pick the days it runs.'
+                  : '${dates.length} ${dates.length == 1 ? 'session' : 'sessions'}, ${dates.length == 1 ? 'on' : 'last one'} ${DateFormat('EEE d MMM').format(dates.last)}.',
+              style: Fo.t(13, color: Fo.sec, height: 18 / 13),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _field(TextEditingController c, String label,
-      {String? hint, int maxLines = 1, bool required = false, TextInputType? keyboard, ValueChanged<String>? onChanged}) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-      child: Row(crossAxisAlignment: maxLines > 1 ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
-        SizedBox(width: 118, child: Padding(padding: EdgeInsets.only(top: maxLines > 1 ? 12 : 0), child: Text(label, style: Ob.body(17)))),
-        Expanded(
-          child: TextFormField(
-            controller: c,
-            maxLines: maxLines,
-            minLines: 1,
-            keyboardType: keyboard,
-            onChanged: onChanged,
-            cursorColor: Ob.lime,
-            style: Ob.body(17),
-            validator: required ? (v) => (v == null || v.trim().isEmpty) ? 'Needed' : null : null,
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: Ob.body(17, color: Ob.creamA(.3)),
-              errorStyle: Ob.body(12, color: Ob.warn),
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-            ),
-          ),
-        ),
-      ]),
-    );
-  }
-
-  Widget _stepper(int value, int min, int max, ValueChanged<int> onChanged) {
-    Widget btn(IconData icon, String label, int next) => Semantics(
-          button: true,
-          label: label,
-          child: GestureDetector(
-            onTap: next < min || next > max ? null : () => onChanged(next),
-            child: SizedBox(width: 44, height: 32, child: Icon(icon, size: 18, color: next < min || next > max ? Ob.creamA(.3) : Ob.cream)),
-          ),
-        );
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      SizedBox(width: 36, child: Text('$value', textAlign: TextAlign.center, style: Ob.body(17, color: Ob.creamA(.6)))),
-      const SizedBox(width: 8),
-      Container(
-        decoration: BoxDecoration(color: Ob.field, borderRadius: BorderRadius.circular(8)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          btn(LucideIcons.minus, 'Fewer players', value - 1),
-          Container(width: 1, height: 18, color: Ob.creamA(.2)),
-          btn(LucideIcons.plus, 'More players', value + 1),
         ]),
-      ),
-    ]);
+        _section('How players pay', FoTone.pink, LucideIcons.wallet, [
+          for (final (i, (val, title, sub)) in _terms.indexed) ...[
+            if (i > 0) Divider(height: 1, thickness: 1, color: Fo.sep),
+            Semantics(
+              button: true,
+              selected: _paymentTerms == val,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _paymentTerms = val);
+                },
+                child: Row(children: [
+                  SetupRadio(on: _paymentTerms == val),
+                  const SizedBox(width: 12),
+                  Expanded(child: _label(title, sub)),
+                ]),
+              ),
+            ),
+          ],
+        ], gap: 12),
+        FoList([
+          for (final (i, m) in _methods.indexed)
+            FoRow(
+              _methodTitle(m),
+              tone: m.type == 'cash' ? FoTone.blue : FoTone.green,
+              icon: m.type == 'cash' ? LucideIcons.banknote : LucideIcons.smartphone,
+              subtitle: _methodLine(m),
+              onTap: () => _editMethod(i),
+            ),
+          FoRow('Add a way to pay', tone: FoTone.grey, icon: LucideIcons.plus, onTap: () => _editMethod(null)),
+        ]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+          child: Text('Players see these with a copy button. You record each payment from the M-Pesa message.', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+        ),
+        const SizedBox(height: 28),
+        _section('Good to know', FoTone.teal, LucideIcons.info, [
+          SetupField(controller: _prerequisites, label: 'What to bring', hint: 'A wedge and a putter', caps: TextCapitalization.sentences),
+          SetupField(controller: _cancellation, label: 'Cancelling', hint: '24 hours’ notice, please', caps: TextCapitalization.sentences),
+        ]),
+        if (_editing && widget.session!.status != 'cancelled')
+          FoList([
+            FoRow('Cancel this session', tone: FoTone.pink, icon: LucideIcons.calendarX, onTap: _busy ? null : _cancelSession),
+          ]),
+      ],
+    );
   }
+
+  Widget _section(String title, FoTone tone, IconData icon, List<Widget> children, {double gap = 14}) => Padding(
+        padding: const EdgeInsets.only(bottom: 28),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          CoachHeading(title, tone: tone, icon: icon),
+          const SizedBox(height: 10),
+          SetupCard(gap: gap, children: children),
+        ]),
+      );
+
+  Widget _label(String title, String sub) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: Fo.t(17, height: 22 / 17)),
+        Text(sub, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+      ]);
+
+  Widget _round(IconData icon, String label, VoidCallback? onTap) => FoPress(
+        onTap: onTap,
+        label: label,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(color: Fo.fill, shape: BoxShape.circle),
+          child: Icon(icon, size: 18, color: onTap == null ? Fo.chev : Ob.cream),
+        ),
+      );
+
+  Widget _tile(String label, String value, VoidCallback onTap) => FoPress(
+        onTap: onTap,
+        label: '$label, $value. Change',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: Fo.fill, borderRadius: BorderRadius.circular(14)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: Fo.t(12, weight: FontWeight.w600, color: Fo.sec, height: 16 / 12)),
+            Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
+          ]),
+        ),
+      );
 }

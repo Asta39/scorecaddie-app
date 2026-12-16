@@ -358,8 +358,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       value: Ob.overlay,
       child: Scaffold(
         backgroundColor: Ob.bg,
-        // Every player tab draws its photo under the status bar, so the shell
-        // leaves the top inset to each tab (see tabScreens below).
+        // Tabs with a photo draw it under the status bar, so the shell leaves
+        // the top inset to each tab.
         body: SafeArea(
           top: false,
           bottom: false,
@@ -380,7 +380,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                   children: [
                     for (var i = 0; i < tabScreens.length; i++)
                       _KeepAliveWrapper(
-                        child: role != 'coach' ? tabScreens[i] : SafeArea(bottom: false, child: tabScreens[i]),
+                        child: tabScreens[i],
                       ),
                   ],
                 ),

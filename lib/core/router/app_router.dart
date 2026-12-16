@@ -358,6 +358,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/coach/payments/record',
+        builder: (context, state) => RecordPaymentScreen(enrollmentId: state.uri.queryParameters['enrollment']),
+      ),
+      GoRoute(
+        path: '/coach/student/:id',
+        builder: (context, state) => CoachStudentScreen(playerId: state.pathParameters['id']!),
+      ),
+      GoRoute(
         path: '/coach/drills/new',
         builder: (context, state) => const CoachDrillBuilderScreen(),
       ),

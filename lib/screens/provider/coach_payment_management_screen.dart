@@ -1,45 +1,24 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-import '../../providers/app_providers.dart';
-import '../../core/models/coaching_model.dart';
-import '../../widgets/profile_image.dart';
-import '../../widgets/top_notification.dart';
-import '../onboarding/ob_app.dart';
-import '../onboarding/ob_style.dart';
-import '../onboarding/ob_forms.dart';
-import '../../core/utils/mpesa_message.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-final _kes = NumberFormat('#,###');
-
-/// An enrollment with the price of the session it belongs to.
-class _RE {
-  final SessionEnrollment e;
-  final CoachingSession session;
-  _RE(this.e, this.session);
-  double get outstanding => (session.pricePerSession - e.amountPaid).clamp(0, double.infinity).toDouble();
-  bool get isPaid => e.paymentStatus == 'fully_paid';
-  bool get isOverdue => !isPaid && DateTime.now().difference(e.enrolledAt).inDays > 14;
-}
-
-final _allEnrollmentsProvider = FutureProvider<List<_RE>>((ref) async {
-  final sessions = await ref.watch(coachSessionsProvider.future);
-  final service = ref.watch(coachingServiceProvider);
-  final lists = await Future.wait(sessions.map((s) async {
-    try {
-      return [for (final e in await service.getSessionEnrollments(s.id)) _RE(e, s)];
-    } catch (_) {
-      return <_RE>[]; // one session failing shouldn't blank the whole screen
-    }
-  }));
-  return lists.expand((l) => l).toList();
-});
+import '../../core/models/coaching_model.dart';
+import '../../core/utils/mpesa_message.dart';
+import '../../providers/app_providers.dart';
+import '../../widgets/folio/fo_page.dart';
+import '../../widgets/folio/folio.dart';
+import '../../widgets/top_notification.dart';
+import '../auth/setup_kit.dart';
+import 'coach_kit.dart';
+import 'coach_students_screen.dart' show CoachBooking, coachBookingsProvider;
 
 enum _View { owed, bySession, paid }
 
+/// Coach · Money, as on the design canvas: what's been collected against
+/// what was billed, by method, and who owes, by player or by session.
 class CoachPaymentManagementScreen extends ConsumerStatefulWidget {
   const CoachPaymentManagementScreen({super.key});
 
@@ -49,177 +28,207 @@ class CoachPaymentManagementScreen extends ConsumerStatefulWidget {
 
 class _CoachPaymentManagementScreenState extends ConsumerState<CoachPaymentManagementScreen> {
   _View _view = _View.owed;
-  List<_RE> _allRows = const [];
-
-  /// Players who still owe come first in the picker.
-  static List<_RE> _owedFirst(List<_RE> all) => [...all.where((r) => !r.isPaid), ...all.where((r) => r.isPaid)];
-
-  void _record([_RE? r]) => showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => _RecordSheet(r: r, all: _owedFirst(_allRows)),
-      );
-  String? _sessionId;
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(_allEnrollmentsProvider);
-    final all = async.valueOrNull ?? const <_RE>[];
-    _allRows = all;
-    final collected = all.fold<double>(0, (a, r) => a + r.e.amountPaid);
-    final owed = all.fold<double>(0, (a, r) => a + r.outstanding);
+    final async = ref.watch(coachBookingsProvider);
+    final all = async.valueOrNull ?? const <CoachBooking>[];
     final sessions = ref.watch(coachSessionsProvider).valueOrNull ?? const <CoachingSession>[];
-    final picked = sessions.where((s) => s.id == _sessionId).firstOrNull ?? sessions.firstOrNull;
+    final billed = all.fold<double>(0, (a, b) => a + b.price);
+    final collected = all.fold<double>(0, (a, b) => a + b.paid);
+    final owed = all.fold<double>(0, (a, b) => a + b.owed);
+    final owing = all.where((b) => b.owed > 0).toList()..sort((a, b) => b.owed.compareTo(a.owed));
+    final paidUp = all.where((b) => b.owed <= 0).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-    final rows = switch (_view) {
-      _View.owed => all.where((r) => !r.isPaid).toList()..sort((a, b) => b.outstanding.compareTo(a.outstanding)),
-      _View.paid => all.where((r) => r.isPaid).toList(),
-      _View.bySession => all.where((r) => r.session.id == picked?.id).toList(),
-    };
+    double by(String m) => all.where((b) => '${b.raw['payment_method'] ?? ''}'.toUpperCase() == m).fold(0, (a, b) => a + b.paid);
+    int count(String m) => all.where((b) => '${b.raw['payment_method'] ?? ''}'.toUpperCase() == m && b.paid > 0).length;
+    String people(int n) => n == 0 ? 'None yet' : '$n ${n == 1 ? 'player' : 'players'}';
 
-    final revenue = ref.watch(coachRevenueBreakdownProvider).valueOrNull;
-
-    return Scaffold(
-      backgroundColor: Ob.bg,
-      body: DefaultTextStyle(
-        style: Ob.textBase,
-        child: RefreshIndicator(
-          color: Ob.ink,
-          backgroundColor: Ob.lime,
-          onRefresh: () async {
-            ref.invalidate(coachSessionsProvider);
-            ref.invalidate(_allEnrollmentsProvider);
-            ref.invalidate(coachRevenueBreakdownProvider);
+    return CoachTabPage(
+      onRefresh: () async {
+        ref.invalidate(coachStudentsProvider);
+        ref.invalidate(coachSessionsProvider);
+        ref.invalidate(coachRevenueBreakdownProvider);
+      },
+      children: [
+        CoachTitle(
+          'Money',
+          line: all.isEmpty ? null : '${kes(billed)} billed so far',
+          actions: [FoRoundButton(LucideIcons.plus, 'Record a payment', all.isEmpty ? null : () => context.push('/coach/payments/record'))],
+        ),
+        const SizedBox(height: 16),
+        if (async.isLoading && all.isEmpty)
+          const Padding(padding: EdgeInsets.all(40), child: Center(child: CupertinoActivityIndicator()))
+        else if (async.hasError && all.isEmpty)
+          const CoachEmpty('Couldn’t load payments', body: 'Pull down to try again.')
+        else if (all.isEmpty)
+          const CoachEmpty('Nothing to collect yet', body: 'Payments show up here once players book your sessions.')
+        else ...[
+          _collected(collected, billed, owed, owing.length),
+          const SizedBox(height: 28),
+          const CoachHeading('By method'),
+          const SizedBox(height: 10),
+          FoStats([
+            FoStat('M-Pesa', kesShort(by('MPESA')), people(count('MPESA')), Fo.green),
+            FoStat('Cash', kesShort(by('CASH')), people(count('CASH')), Fo.blue),
+            FoStat('Bank', kesShort(by('BANK')), people(count('BANK')), Fo.violet),
+          ]),
+          const SizedBox(height: 28),
+          CoachTabs<_View>(
+            options: [(_View.owed, 'Owes · ${owing.length}'), (_View.bySession, 'By session'), (_View.paid, 'Paid up · ${paidUp.length}')],
+            selected: _view,
+            onChanged: (v) => setState(() => _view = v),
+          ),
+          const SizedBox(height: 16),
+          switch (_view) {
+            _View.owed => owing.isEmpty
+                ? const CoachEmpty('Everyone’s paid up')
+                : CoachRows([for (var i = 0; i < owing.length; i++) _bookingRow(owing[i], last: i == owing.length - 1)]),
+            _View.paid => paidUp.isEmpty
+                ? const CoachEmpty('Nobody has paid in full yet')
+                : CoachRows([for (var i = 0; i < paidUp.length; i++) _bookingRow(paidUp[i], last: i == paidUp.length - 1)]),
+            _View.bySession => _bySession(sessions, all),
           },
-          child: ListView(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
-            children: [
-              ObTabHeader('Money', actions: [
-                ObIconButton(icon: LucideIcons.plus, label: 'Record a payment', onPressed: all.isEmpty ? null : () => _record()),
-              ]),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(16)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Collected', style: Ob.body(13, weight: FontWeight.w600, color: Ob.creamA(.6))),
-                  Text(_kes.format(collected), style: Ob.display(48, height: 1.1)),
-                  Text('KES · ${owed > 0 ? 'KES ${_kes.format(owed)} still owed' : 'nothing owed'}',
-                      style: Ob.body(15, color: owed > 0 ? Ob.warn : Ob.creamA(.6))),
-                ]),
-              ),
-              const SizedBox(height: 22),
-              ObGroup(
-                footer: 'Paste the M-Pesa confirmation a player sent you. The code, amount and sender fill in, and you pick who it’s from.',
-                children: [
-                  ObRow('Record a payment',
-                      titleColor: Ob.lime,
-                      leading: const ObRowIcon(LucideIcons.clipboardPaste, Ob.lime),
-                      onTap: all.isEmpty ? null : () => _record()),
-                ],
-              ),
-              if (revenue != null) ...[
-                const SizedBox(height: 22),
-                ObGroup(header: 'By method', children: [
-                  ObRow('M-Pesa', leading: const ObRowIcon(LucideIcons.smartphone, Ob.lime), value: _kes.format(revenue['MPESA'] ?? 0)),
-                  ObRow('Cash', leading: const ObRowIcon(LucideIcons.banknote, Color(0xFFB7791F)), value: _kes.format(revenue['CASH'] ?? 0)),
-                  ObRow('Bank', leading: const ObRowIcon(LucideIcons.landmark, Color(0xFF2563EB)), value: _kes.format(revenue['BANK'] ?? 0)),
-                ]),
-              ],
-              const SizedBox(height: 22),
-              ObGooSegmented<_View>(
-                options: const [(_View.owed, 'Owe'), (_View.bySession, 'By session'), (_View.paid, 'Paid')],
-                selected: _view,
-                onChanged: (v) => setState(() => _view = v),
-              ),
-              if (_view == _View.bySession && sessions.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                ObGroup(children: [
-                  ObRow('Session', value: picked?.name ?? '', onTap: () async {
-                    final id = await showCupertinoModalPopup<String>(
-                      context: context,
-                      builder: (ctx) => CupertinoActionSheet(
-                        actions: [
-                          for (final s in sessions)
-                            CupertinoActionSheetAction(isDefaultAction: s.id == picked?.id, onPressed: () => Navigator.pop(ctx, s.id), child: Text(s.name)),
-                        ],
-                        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                      ),
-                    );
-                    if (id != null) setState(() => _sessionId = id);
-                  }),
-                ]),
-              ],
-              const SizedBox(height: 16),
-              if (async.isLoading && all.isEmpty)
-                const Padding(padding: EdgeInsets.all(40), child: Center(child: CupertinoActivityIndicator(color: Ob.lime)))
-              else if (async.hasError && all.isEmpty)
-                const ObGroup(children: [ObRow('Couldn’t load payments', subtitle: 'Pull down to try again')])
-              else if (rows.isEmpty)
-                ObGroup(children: [
-                  ObRow(switch (_view) {
-                    _View.owed => all.isEmpty ? 'Payments show up once players book' : 'Everyone’s paid up',
-                    _View.paid => 'Nobody has paid in full yet',
-                    _View.bySession => 'No players in this session yet',
-                  }),
-                ])
-              else
-                ObGroup(
-                  footer: _view == _View.paid ? null : 'Tap a player to record a payment.',
-                  children: [for (final r in rows) _payRow(context, r, showSession: _view != _View.bySession)],
-                ),
-            ],
+          if (_view == _View.owed && owing.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+              child: Text('Tap a player to record what they paid.', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _collected(double collected, double billed, double owed, int owing) {
+    final share = billed <= 0 ? 0.0 : collected / billed;
+    return FoGradCard(
+      tone: FoTone.green,
+      label: 'Collected ${kes(collected)}, ${(share * 100).round()}% of what you billed',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Collected', style: Fo.t(15, weight: FontWeight.w600, color: Colors.white.withValues(alpha: .88), height: 20 / 15)),
+        const SizedBox(height: 2),
+        Text(kes(collected), style: Fo.t(40, weight: FontWeight.w700, color: Colors.white, height: 46 / 40, spacing: -1)),
+        const SizedBox(height: 14),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(5),
+          child: Container(
+            height: 10,
+            color: Colors.white.withValues(alpha: .25),
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(widthFactor: share.clamp(0, 1).toDouble(), child: Container(color: Colors.white)),
           ),
         ),
-      ),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: Text('${(share * 100).round()}% of what you billed', style: Fo.t(13, weight: FontWeight.w600, color: Colors.white.withValues(alpha: .92)))),
+          Text(owed > 0 ? '${kes(owed)} to come' : 'All in', style: Fo.t(13, weight: FontWeight.w600, color: Colors.white.withValues(alpha: .92))),
+        ]),
+        const SizedBox(height: 14),
+        CoachCardButtons(
+          tone: FoTone.green,
+          primary: 'Record a payment',
+          onPrimary: () => context.push('/coach/payments/record'),
+          secondary: owing > 0 ? 'Who owes · $owing' : null,
+          onSecondary: owing > 0 ? () => setState(() => _view = _View.owed) : null,
+        ),
+      ]),
     );
   }
 
-  Widget _payRow(BuildContext context, _RE r, {required bool showSession}) {
-    final late = r.isOverdue ? ' · ${DateTime.now().difference(r.e.enrolledAt).inDays} days late' : '';
-    return ObRow(
-      r.e.playerName ?? 'Student',
-      subtitle: '${showSession ? r.session.name : 'Joined ${DateFormat('d MMM').format(r.e.enrolledAt)}'} · paid ${_kes.format(r.e.amountPaid)} of ${_kes.format(r.session.pricePerSession)}$late',
-      leading: ProfileImage(url: r.e.playerAvatar, name: r.e.playerName, size: 36, isCircle: true),
-      value: r.isPaid ? 'Paid' : _kes.format(r.outstanding),
-      valueColor: r.isPaid ? null : Ob.warn,
-      onTap: r.isPaid
-          ? null
-          : () => showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) => _RecordSheet(r: r, all: _owedFirst(_allRows)),
-              ),
+  Widget _bookingRow(CoachBooking b, {required bool last}) {
+    final owes = b.owed > 0;
+    return CoachPersonRow(
+      name: b.name,
+      url: b.avatar,
+      subtitle: owes && b.paid > 0 ? '${b.sessionName} · paid ${kesShort(b.paid)}' : b.sessionName,
+      trailing: owes ? Text(kes(b.owed), style: Fo.t(15, weight: FontWeight.w600, color: Fo.orange)) : CoachBadge('Paid', color: Fo.green),
+      onTap: owes ? () => context.push('/coach/payments/record?enrollment=${b.id}') : () => context.push('/coach/student/${b.playerId}'),
+      last: last,
     );
+  }
+
+  Widget _bySession(List<CoachingSession> sessions, List<CoachBooking> all) {
+    final rows = [
+      for (final s in sessions)
+        if (all.any((b) => b.session?.id == s.id)) (s, all.where((b) => b.session?.id == s.id).toList()),
+    ];
+    if (rows.isEmpty) return const CoachEmpty('No players in your sessions yet');
+    const terms = {'upfront': 'Pay upfront', 'post': 'Pay after', 'split': 'Half and half'};
+    return CoachRows([
+      for (var i = 0; i < rows.length; i++)
+        Builder(builder: (context) {
+          final (s, list) = rows[i];
+          final paid = list.fold<double>(0, (a, b) => a + b.paid);
+          final due = list.fold<double>(0, (a, b) => a + b.price);
+          final share = due <= 0 ? 1.0 : (paid / due).clamp(0, 1).toDouble();
+          final tone = sessionTone(s);
+          return InkWell(
+            onTap: () => context.push('/coach/session/${s.id}'),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Row(children: [
+                FoTile(tone, sessionIcon(s), size: 30, iconSize: 17),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(0, 12, 16, 12),
+                    decoration: BoxDecoration(border: i == rows.length - 1 ? null : Border(bottom: BorderSide(color: Fo.sep))),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(17, height: 22 / 17)),
+                          Text('${list.length} ${list.length == 1 ? 'player' : 'players'}${terms[s.paymentTerms] == null ? '' : ' · ${terms[s.paymentTerms]}'}',
+                              style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                          const SizedBox(height: 6),
+                          CoachBar(share, tone: tone, height: 6),
+                        ]),
+                      ),
+                      const SizedBox(width: 12),
+                      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        Text('${(share * 100).round()}%', style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
+                        Text(kes(paid), style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                      ]),
+                      const SizedBox(width: 8),
+                      Icon(LucideIcons.chevronRight, size: 18, color: Fo.chev),
+                    ]),
+                  ),
+                ),
+              ]),
+            ),
+          );
+        }),
+    ]);
   }
 }
 
-/// Records a payment. Paste the M-Pesa confirmation and the amount, code and
-/// sender fill themselves in; pick (or confirm) the player it's from.
-class _RecordSheet extends ConsumerStatefulWidget {
-  const _RecordSheet({this.r, required this.all});
-
-  /// The player tapped on, if any.
-  final _RE? r;
-
-  /// Everyone who can be paid for, to pick from.
-  final List<_RE> all;
+/// Coach · Record a payment, as on the design canvas: who it's from, how
+/// they paid, and for M-Pesa the pasted confirmation, which fills in the
+/// code and amount.
+class RecordPaymentScreen extends ConsumerStatefulWidget {
+  const RecordPaymentScreen({super.key, this.enrollmentId});
+  final String? enrollmentId;
 
   @override
-  ConsumerState<_RecordSheet> createState() => _RecordSheetState();
+  ConsumerState<RecordPaymentScreen> createState() => _RecordPaymentScreenState();
 }
 
-class _RecordSheetState extends ConsumerState<_RecordSheet> {
-  late _RE? _for = widget.r;
-  late final _amount = TextEditingController(text: widget.r?.outstanding.toStringAsFixed(0) ?? '');
+class _RecordPaymentScreenState extends ConsumerState<RecordPaymentScreen> {
+  String? _for;
+  final _amount = TextEditingController();
   final _message = TextEditingController();
   final _code = TextEditingController();
   String _method = 'MPESA';
   String? _sender;
+  bool _read = false;
   bool _saving = false;
+  bool _prefilled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _for = widget.enrollmentId;
+    _amount.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
@@ -229,10 +238,16 @@ class _RecordSheetState extends ConsumerState<_RecordSheet> {
     super.dispose();
   }
 
-  void _read(String text) {
+  CoachBooking? _booking(List<CoachBooking> all) => all.where((b) => b.id == _for).firstOrNull;
+
+  void _readMessage(String text, List<CoachBooking> all) {
     final m = MpesaMessage.parse(text);
-    if (m.isEmpty) return;
+    if (m.isEmpty) {
+      setState(() => _read = false);
+      return;
+    }
     setState(() {
+      _read = true;
       _method = 'MPESA';
       if (m.amount != null) _amount.text = m.amount!.toStringAsFixed(0);
       if (m.code != null) _code.text = m.code!;
@@ -240,67 +255,85 @@ class _RecordSheetState extends ConsumerState<_RecordSheet> {
       // Match the sender's name to a player, if nobody's picked yet.
       if (_for == null && m.sender != null) {
         final words = m.sender!.toLowerCase().split(' ').where((w) => w.length > 2).toSet();
-        final hits = widget.all.where((r) {
-          final name = (r.e.playerName ?? '').toLowerCase();
-          return words.any(name.contains);
-        }).toList();
-        if (hits.length == 1) _for = hits.first;
+        final hits = all.where((b) => b.owed > 0 && words.any(b.name.toLowerCase().contains)).toList();
+        if (hits.length == 1) _for = hits.first.id;
       }
     });
   }
 
-  Future<void> _pickPlayer() async {
-    final picked = await showCupertinoModalPopup<_RE>(
+  Future<void> _pick(List<CoachBooking> all) async {
+    final list = [...all.where((b) => b.owed > 0), ...all.where((b) => b.owed <= 0)];
+    final picked = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => CupertinoActionSheet(
-        title: const Text('Who is this payment from?'),
-        actions: [
-          for (final r in widget.all)
-            CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(ctx, r),
-              child: Text('${r.e.playerName ?? 'Student'} · ${r.session.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => FoSheet(
+        title: 'Who is it from?',
+        subtitle: 'Players who owe come first',
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: ColoredBox(
+              color: Fo.sheetCard,
+              child: Column(children: [
+                for (var i = 0; i < list.length; i++)
+                  CoachPersonRow(
+                    name: list[i].name,
+                    url: list[i].avatar,
+                    subtitle: list[i].sessionName,
+                    trailing: list[i].owed > 0 ? Text(kes(list[i].owed), style: Fo.t(15, weight: FontWeight.w600, color: Fo.orange)) : CoachBadge('Paid', color: Fo.green),
+                    onTap: () => Navigator.pop(ctx, list[i].id),
+                    chevron: false,
+                    last: i == list.length - 1,
+                  ),
+              ]),
             ),
+          ),
         ],
-        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
       ),
     );
-    if (picked != null) setState(() => _for = picked);
+    if (picked == null) return;
+    setState(() {
+      _for = picked;
+      final b = _booking(all);
+      if (b != null && _amount.text.trim().isEmpty && b.owed > 0) _amount.text = b.owed.toStringAsFixed(0);
+    });
   }
 
-  Future<void> _save() async {
-    final r = _for;
+  Future<void> _save(CoachBooking? b) async {
     final amount = double.tryParse(_amount.text.trim());
-    if (r == null) {
+    if (b == null) {
       TopNotification.showError(context, 'Pick who the payment is from');
       return;
     }
     if (amount == null || amount <= 0) {
-      TopNotification.showError(context, 'Enter an amount');
+      TopNotification.showError(context, 'Enter the amount');
       return;
     }
     if (_method == 'MPESA' && _code.text.trim().length < 8) {
-      TopNotification.showError(context, 'Paste the M-Pesa message or enter its code');
+      TopNotification.showError(context, 'Paste the M-Pesa message, or type its code');
       return;
     }
     setState(() => _saving = true);
     try {
       await ref.read(coachingServiceProvider).recordPayment(
-            enrollmentId: r.e.id,
+            enrollmentId: b.id,
             amount: amount,
             method: _method,
-            sessionId: r.e.sessionId,
-            playerId: r.e.playerId,
+            sessionId: b.session?.id ?? '${b.raw['session_id']}',
+            playerId: b.playerId,
             reference: _method == 'MPESA' ? _code.text.trim() : null,
             message: _message.text.trim(),
           );
       HapticFeedback.mediumImpact();
-      ref.invalidate(sessionEnrollmentsProvider(r.e.sessionId));
-      ref.invalidate(_allEnrollmentsProvider);
+      ref.invalidate(sessionEnrollmentsProvider('${b.raw['session_id']}'));
       ref.invalidate(coachRevenueBreakdownProvider);
       ref.invalidate(coachStudentsProvider);
+      ref.invalidate(coachSessionsProvider);
       if (!mounted) return;
-      Navigator.pop(context);
-      TopNotification.showSuccess(context, 'KES ${_kes.format(amount)} from ${r.e.playerName ?? 'student'} recorded');
+      TopNotification.showSuccess(context, '${kes(amount)} from ${b.name.split(' ').first} recorded');
+      context.pop();
     } catch (e) {
       final dup = '$e'.contains('duplicate') || '$e'.contains('23505');
       if (mounted) TopNotification.showError(context, dup ? 'That M-Pesa code is already recorded' : 'Couldn’t record the payment: $e');
@@ -311,107 +344,109 @@ class _RecordSheetState extends ConsumerState<_RecordSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final r = _for;
-    return ObSheet(
+    final all = ref.watch(coachBookingsProvider).valueOrNull ?? const <CoachBooking>[];
+    final b = _booking(all);
+    if (!_prefilled && b != null) {
+      _prefilled = true;
+      if (b.owed > 0) _amount.text = b.owed.toStringAsFixed(0);
+    }
+    final amount = double.tryParse(_amount.text.trim()) ?? 0;
+    final inFull = b != null && b.owed > 0 && amount >= b.owed;
+
+    return SetupPage(
+      onBack: () => context.pop(),
       title: 'Record a payment',
-      height: MediaQuery.of(context).size.height * .85,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-      child: ListView(children: [
-        ObGooSegmented<String>(
+      subtitle: 'What they owe updates straight away',
+      button: SetupButton(amount > 0 ? 'Record ${kes(amount)}' : 'Record payment', onTap: _saving ? null : () => _save(b), busy: _saving),
+      children: [
+        const CoachHeading('Who is it from?'),
+        const SizedBox(height: 10),
+        CoachRows([
+          b == null
+              ? CoachPersonRow(
+                  leading: const FoTile(FoTone.grey, LucideIcons.user, size: 40, radius: 20, iconSize: 20),
+                  name: 'Pick a player',
+                  subtitle: all.isEmpty ? 'Nobody has booked yet' : 'Or paste the M-Pesa message below',
+                  onTap: all.isEmpty ? null : () => _pick(all),
+                  last: true,
+                )
+              : CoachPersonRow(
+                  name: b.name,
+                  url: b.avatar,
+                  subtitle: b.sessionName,
+                  trailing: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Text(b.owed > 0 ? kes(b.owed) : 'Paid up', style: Fo.t(15, weight: FontWeight.w600, color: b.owed > 0 ? Fo.orange : Fo.green)),
+                    if (b.owed > 0) Text('Still owes', style: Fo.t(12, color: Fo.sec)),
+                  ]),
+                  onTap: () => _pick(all),
+                  last: true,
+                ),
+        ]),
+        const SizedBox(height: 20),
+        CoachTabs<String>(
           options: const [('MPESA', 'M-Pesa'), ('CASH', 'Cash'), ('BANK', 'Bank')],
           selected: _method,
           onChanged: (m) => setState(() => _method = m),
         ),
         const SizedBox(height: 16),
         if (_method == 'MPESA') ...[
-          Align(
-            alignment: Alignment.centerRight,
-            child: CupertinoButton(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: const Size(44, 36),
-              onPressed: () async {
-                final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-                if (text.isEmpty) return;
-                _message.text = text;
-                _read(text);
-              },
-              child: Text('Paste', style: Ob.body(17, weight: FontWeight.w600, color: Ob.lime)),
-            ),
-          ),
-          Container(
-            decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(12)),
-            child: TextField(
-              controller: _message,
-              onChanged: _read,
-              minLines: 3,
-              maxLines: 6,
-              cursorColor: Ob.lime,
-              style: Ob.body(15),
-              decoration: InputDecoration(
-                hintText: 'Paste the M-Pesa message here',
-                hintStyle: Ob.body(15, color: Ob.creamA(.4)),
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.all(14),
-              ),
-            ),
-          ),
-          if (_sender != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-              child: Text('From $_sender', style: Ob.body(13, color: Ob.creamA(.6))),
-            ),
-          const SizedBox(height: 16),
-        ],
-        ObGroup(children: [
-          ObRow('From', value: r == null ? 'Pick a player' : (r.e.playerName ?? 'Student'), valueColor: r == null ? Ob.lime : null, onTap: _pickPlayer),
-          if (r != null) ObRow('Session', value: r.session.name),
-          if (r != null) ObRow('Still owes', value: 'KES ${_kes.format(r.outstanding)}'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(children: [
-              Text('Amount', style: Ob.body(17)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _amount,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  textAlign: TextAlign.end,
-                  cursorColor: Ob.lime,
-                  style: Ob.body(17),
-                  decoration: InputDecoration(border: InputBorder.none, hintText: '0', prefixText: 'KES ', prefixStyle: Ob.body(17, color: Ob.creamA(.6))),
+          SetupCard(gap: 10, children: [
+            Row(children: [
+              const FoTile(FoTone.green, LucideIcons.messageSquareText),
+              const SizedBox(width: 10),
+              Expanded(child: Text('M-Pesa message', style: Fo.t(17, weight: FontWeight.w600))),
+              FoPress(
+                onTap: () async {
+                  final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+                  if (text.isEmpty) {
+                    if (context.mounted) TopNotification.showError(context, 'Nothing to paste. Copy the M-Pesa message first.');
+                    return;
+                  }
+                  _message.text = text;
+                  _readMessage(text, all);
+                },
+                label: 'Paste the M-Pesa message',
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(color: setupSel, borderRadius: BorderRadius.circular(16)),
+                  child: Center(widthFactor: 1, child: Text('Paste', style: Fo.t(15, weight: FontWeight.w600, color: setupSelFg))),
                 ),
               ),
             ]),
+            SetupField(controller: _message, hint: 'Paste the confirmation the player forwarded you', lines: 4, onChanged: (t) => _readMessage(t, all)),
+            if (_read)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  'We filled in the code and amount${_sender == null ? '' : ' (from $_sender)'}. Check they match.',
+                  style: Fo.t(13, color: Fo.sec, height: 18 / 13),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 12),
+        ],
+        SetupCard(children: [
+          SetupField(
+            controller: _amount,
+            label: 'Amount',
+            prefix: 'KES',
+            hint: '0',
+            keyboard: TextInputType.number,
+            formatters: [FilteringTextInputFormatter.digitsOnly],
+            suffix: inFull ? Padding(padding: const EdgeInsets.only(right: 8), child: CoachBadge('Pays it in full', color: Fo.green)) : null,
           ),
           if (_method == 'MPESA')
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(children: [
-                Text('M-Pesa code', style: Ob.body(17)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _code,
-                    textAlign: TextAlign.end,
-                    textCapitalization: TextCapitalization.characters,
-                    cursorColor: Ob.lime,
-                    style: Ob.body(17),
-                    decoration: const InputDecoration(border: InputBorder.none, hintText: 'SKL4ABC123'),
-                  ),
-                ),
-              ]),
-            ),
+            SetupField(controller: _code, label: 'M-Pesa code', hint: 'SLG3H8P2KD', caps: TextCapitalization.characters),
         ]),
-        const SizedBox(height: 18),
-        ObButton(
-          height: 54,
-          radius: 14,
-          onPressed: _saving ? null : _save,
-          child: Text(_saving ? 'Saving…' : 'Record', style: Ob.label(17)),
-        ),
-        const SizedBox(height: 24),
-      ]),
+        if (_method != 'MPESA') ...[
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(_method == 'CASH' ? 'Record cash once it’s in your hand.' : 'Record a bank transfer once it shows in your account.', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+          ),
+        ],
+      ],
     );
   }
 }
