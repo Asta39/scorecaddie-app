@@ -42,6 +42,7 @@ import '../../screens/social/leaderboard_screen.dart';
 import '../../screens/social/group_round_lobby.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../screens/profile/help_screen.dart';
+import '../../screens/social/notifications_screen.dart';
 import '../../core/cloud/group_sync_service.dart';
 import '../../screens/onboarding/onboarding_flow_screen.dart';
 import '../../screens/marketplace/coach_public_sessions_screen.dart';
@@ -421,6 +422,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/profile/friends',
         builder: (context, state) => FriendsScreen(addCode: state.uri.queryParameters['add']),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const NotificationsScreen(),
       ),
       GoRoute(
         path: '/help',

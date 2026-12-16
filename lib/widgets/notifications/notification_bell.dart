@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/theme/app_theme.dart';
-import '../../screens/onboarding/ob_style.dart';
 import '../../core/services/notification_service.dart';
-import 'notification_top_sheet.dart';
+import 'package:go_router/go_router.dart';
 
 class NotificationBell extends ConsumerWidget {
   final Color color;
@@ -25,9 +24,9 @@ class NotificationBell extends ConsumerWidget {
                   child: Container(
                     width: 10, height: 10,
                     decoration: BoxDecoration(
-                      color: AppColors.golfLime,
+                      color: const Color(0xFFFF453A),
                       shape: BoxShape.circle,
-                      border: Border.all(color: Ob.bg, width: 2),
+                      border: Border.all(color: Colors.white, width: 1.5),
                     ),
                   ),
                 )
@@ -37,7 +36,8 @@ class NotificationBell extends ConsumerWidget {
           ),
         ],
       ),
-      onPressed: () => NotificationTopSheet.show(context),
+      tooltip: 'Notifications',
+      onPressed: () => context.push('/notifications'),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../database/database.dart' as db;
 import '../models/competition.dart';
+import '../models/notification_model.dart';
 import '../services/leaderboard_service.dart';
 import '../providers/club_feed_provider.dart';
 import '../providers/restaurant_provider.dart';
@@ -550,4 +551,20 @@ class DemoClub {
         streak: 0,
         createdAt: DateTime(2025, 1, 1),
       );
+
+  // ── Notifications ───────────────────────────────────────────────────────
+
+  /// The inbox: two new, the rest read. Names are your demo friends.
+  static List<AppNotification> notifications() {
+    final n = DateTime.now();
+    AppNotification note(String id, NotificationType type, String title, String body, Duration ago, {bool read = true}) =>
+        AppNotification(id: 'demo-note-$id', type: type, title: title, body: body, payload: const {}, read: read, createdAt: n.subtract(ago));
+    return [
+      note('1', NotificationType.friendCompletedRound, '${_people[2].$1} finished a round', 'Shot 94 at Karen Country Club.', const Duration(minutes: 40), read: false),
+      note('2', NotificationType.leaderboardRankUp, 'You moved up the club leaderboard', 'Two places up at Karen Country Club this month.', const Duration(hours: 3), read: false),
+      note('3', NotificationType.handicapImproved, 'Your handicap index went down', 'Your last round counted towards your index. See where it stands now.', const Duration(days: 1, hours: 2)),
+      note('4', NotificationType.friendJoined, '${_people[4].$1} is now your friend', 'You can see each other’s rounds and compare on the leaderboard.', const Duration(days: 3)),
+      note('5', NotificationType.friendOvertook, '${_people[0].$1} passed you', '${_people[0].$1.split(' ').first} is one place above you among your friends.', const Duration(days: 5)),
+    ];
+  }
 }

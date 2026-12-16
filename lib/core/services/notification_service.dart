@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import '../config/app_config.dart';
+import '../demo/demo_club.dart';
 import '../models/notification_model.dart';
 import '../../providers/app_providers.dart';
 
@@ -128,6 +130,11 @@ class NotificationService {
     late final StreamController<List<AppNotification>> c;
     Timer? timer;
     Future<void> load() async {
+      // DEMO_MODE: a sample inbox on the phone; nothing is read or written on the server.
+      if (AppConfig.demoMode) {
+        if (!c.isClosed) c.add([..._demoInbox]);
+        return;
+      }
       try {
         final rows = await _supabase.from('Notification').select().eq('userId', _uid).order('createdAt', ascending: false).limit(100);
         if (!c.isClosed) c.add([for (final r in rows) AppNotification.fromSupabase(r)]);
@@ -164,7 +171,21 @@ class NotificationService {
   /// Whether anything is unread (the dot on the bell).
   Stream<bool> watchHasUnread() => watchNotifications().map((l) => l.any((n) => !n.read));
 
+  /// The demo inbox, read state kept on the phone (demo mode only).
+  static final List<AppNotification> _demoInbox = AppConfig.demoMode ? DemoClub.notifications() : [];
+
+  void _demoMarkRead(bool Function(AppNotification n) which) {
+    for (var i = 0; i < _demoInbox.length; i++) {
+      final n = _demoInbox[i];
+      if (!n.read && which(n)) {
+        _demoInbox[i] = AppNotification(id: n.id, type: n.type, title: n.title, body: n.body, payload: n.payload, read: true, createdAt: n.createdAt);
+      }
+    }
+    _poke();
+  }
+
   Future<void> markAsRead(String notificationId) async {
+    if (AppConfig.demoMode) return _demoMarkRead((n) => n.id == notificationId);
     if (_uid == null) return;
     await _supabase
         .from('Notification')
@@ -174,6 +195,7 @@ class NotificationService {
   }
 
   Future<void> markAllAsRead() async {
+    if (AppConfig.demoMode) return _demoMarkRead((_) => true);
     if (_uid == null) return;
     await _supabase
         .from('Notification')
@@ -184,6 +206,10 @@ class NotificationService {
   }
 
   Future<void> deleteNotification(String id) async {
+    if (AppConfig.demoMode) {
+      _demoInbox.removeWhere((n) => n.id == id);
+      return _poke();
+    }
     if (_uid == null) return;
     await _supabase.from('Notification').delete().eq('id', id);
     _poke();
