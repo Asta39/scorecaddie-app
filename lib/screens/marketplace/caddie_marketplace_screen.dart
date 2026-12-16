@@ -10,6 +10,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/database/database.dart' as db;
 import '../../core/providers/club_feed_provider.dart';
+import '../../core/utils/rating_summary.dart';
 import '../../core/services/interaction_service.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/folio/fo_stat_card.dart' show FoH2;
@@ -692,14 +693,17 @@ class _HereTile extends StatelessWidget {
 }
 
 /// A caddie or coach: who, what they're good at, and what they charge.
-class _ProRow extends StatelessWidget {
+class _ProRow extends ConsumerWidget {
   const _ProRow(this.p, {this.showClub = false});
   final db.Provider p;
   final bool showClub;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final coach = _isCoach(p);
+    // The same rating and count as their page: from the reviews it shows.
+    final reviews = ref.watch(providerReviewsProvider(p.userId)).valueOrNull ?? const <db.Review>[];
+    final (:rating, :count) = ratingSummary(reviews, storedRating: p.rating, storedCount: p.totalReviews);
     final club = _list(p.coursesJson).firstOrNull ?? p.coachingLocation;
     // At other clubs: what they are and where. At yours: what they're good at.
     final line2 = showClub ? [coach ? 'Coach' : (_caddieLevel(p) ?? 'Caddie'), ?club].join(' · ') : (coach ? _specs(p) ?? 'Coach' : _caddieLevel(p) ?? 'Caddie');
@@ -709,7 +713,7 @@ class _ProRow extends StatelessWidget {
       bits.add(s);
     }
 
-    if (p.totalReviews > 0) {
+    if (count > 0) {
       add(
         TextSpan(
           children: [
@@ -717,7 +721,7 @@ class _ProRow extends StatelessWidget {
               text: '★ ',
               style: TextStyle(color: _star),
             ),
-            TextSpan(text: p.rating.toStringAsFixed(1)),
+            TextSpan(text: rating.toStringAsFixed(1)),
           ],
         ),
       );
@@ -733,7 +737,7 @@ class _ProRow extends StatelessWidget {
       label: [
         p.name,
         if (line2.isNotEmpty) line2,
-        if (p.totalReviews > 0) 'rated ${p.rating.toStringAsFixed(1)}',
+        if (count > 0) 'rated ${rating.toStringAsFixed(1)} from $count ${count == 1 ? 'review' : 'reviews'}',
         if (coach && p.experience > 0) '${p.experience} years',
         if (!coach) p.isAvailable ? 'at the club now' : 'not in today',
         if (price != null) '$price ${coach ? 'an hour' : 'a round'}',
