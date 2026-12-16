@@ -12,6 +12,7 @@ import '../../core/database/database.dart' as db;
 import '../../core/utils/whs_engine.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/top_notification.dart';
+import '../../core/utils/tee_rating.dart';
 
 class RoundSetupModal extends ConsumerStatefulWidget {
   final int courseId;
@@ -292,8 +293,10 @@ class _RoundSetupModalState extends ConsumerState<RoundSetupModal> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(t.name, style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
-                const SizedBox(height: 1),
-                Text('Rating ${t.courseRating.toStringAsFixed(1)} · Slope ${t.slopeRating}', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                if (t.hasPublishedRating) ...[
+                  const SizedBox(height: 1),
+                  Text('Rating ${t.courseRating.toStringAsFixed(1)} · Slope ${t.slopeRating}', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                ],
               ]),
             ),
             if (yards != null) ...[const SizedBox(width: 10), Text(yards, style: Fo.t(17, height: 22 / 17))],

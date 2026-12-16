@@ -20,6 +20,7 @@ import '../../widgets/folio/fo_page.dart';
 import '../../widgets/folio/folio.dart';
 import '../../providers/scorecard_scanner_provider.dart';
 import 'package:intl/intl.dart';
+import '../../core/utils/tee_rating.dart';
 
 class CourseSelectScreen extends ConsumerStatefulWidget {
   const CourseSelectScreen({super.key, this.start});
@@ -851,7 +852,7 @@ class _ScanSetupSheetState extends ConsumerState<_ScanSetupSheet> {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(t.name, style: Ob.body(14, weight: FontWeight.w800)),
-                    Text('Slope ${t.slopeRating}', style: Ob.body(11, color: Ob.creamA(.55))),
+                    if (t.hasPublishedRating) Text('Slope ${t.slopeRating}', style: Ob.body(11, color: Ob.creamA(.55))),
                   ]),
                 );
               },

@@ -12,6 +12,7 @@ import '../../widgets/folio/fo_page.dart';
 import '../../widgets/folio/folio.dart';
 import '../onboarding/ob_style.dart';
 import 'round_setup_modal.dart';
+import '../../core/utils/tee_rating.dart';
 
 typedef _Intel = ({db.Course course, List<db.CourseHole> holes, List<db.Tee> tees});
 
@@ -304,7 +305,7 @@ class CourseIntelScreen extends ConsumerWidget {
                     Text(yards, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
                   ]),
                 ),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+                if (t.hasPublishedRating) Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
                   Text(t.courseRating.toStringAsFixed(1), style: Fo.t(17, height: 22 / 17)),
                   const SizedBox(height: 1),
                   Text('Slope ${t.slopeRating}', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),

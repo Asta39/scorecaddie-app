@@ -15,6 +15,7 @@ import '../../widgets/folio/fo_stat_card.dart' show FoH2;
 import '../../widgets/folio/folio.dart';
 import '../onboarding/ob_style.dart';
 import '../rounds/rounds_history_screen.dart' show toParText;
+import '../../core/utils/tee_rating.dart';
 
 const _banner = 'assets/images/handicap-banner.webp';
 const _blueText = ObColor(Color(0xFF0062CC), Color(0xFF409CFF));
@@ -169,7 +170,7 @@ class HandicapScreen extends ConsumerWidget {
     final picks = <RoundWithTee>[];
     for (final r in rounds) {
       final t = r.tee;
-      if (t == null || t.slopeRating <= 0 || !seen.add(r.round.courseId)) continue;
+      if (t == null || t.slopeRating <= 0 || !t.hasPublishedRating || !seen.add(r.round.courseId)) continue;
       picks.add(r);
       if (picks.length == 3) break;
     }
