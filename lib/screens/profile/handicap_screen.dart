@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/database/database.dart' hide Provider;
 import '../../core/services/highlight_card_service.dart';
+import '../../core/utils/handicap_trend.dart';
 import '../../core/utils/whs_engine.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/folio/fo_share_card.dart';
@@ -35,31 +36,36 @@ String _shortCourse(String name) => name
     .replaceAll(RegExp(r'\s+(Golf\s*(&|and)\s*Country\s+Club|Golf\s+Club|Country\s+Club|Golf\s+Course|Sports?\s+Club|Club)$', caseSensitive: false), '')
     .trim();
 
-/// The index at the end of each month this year: (month 1–12, index).
-/// Months before the first index are left out.
-List<(int, double)> _indexByMonth(List<Round> newestFirst) {
-  final now = DateTime.now();
-  final history = handicapHistory(newestFirst);
-  final out = <(int, double)>[];
-  for (var m = 1; m <= now.month; m++) {
-    final end = DateTime(now.year, m + 1);
-    final last = history.where((p) => p.at.isBefore(end)).lastOrNull;
-    if (last != null) out.add((m, last.index));
-  }
-  return out;
+/// The index over time, as the page shows it. Every "since (month)" here
+/// measures from the index going into that month, like Stats.
+class _Trend {
+  _Trend.of(List<IndexPoint> history, DateTime now)
+      : year = indexByMonth(history, now),
+        yearLine = yearChangeLine(history, now),
+        lastMonthStart = indexGoingInto(history, DateTime(now.year, now.month - 1)),
+        lastMonthLabel = DateFormat('MMM').format(DateTime(now.year, now.month - 1)),
+        lowestYet = isLowestYet(history);
+
+  /// Month-end indexes this year, for the chart.
+  final List<(int, double)> year;
+  final String? yearLine;
+  /// The index going into last month, for the "since (month)" pill.
+  final double? lastMonthStart;
+  final String lastMonthLabel;
+  final bool lowestYet;
 }
 
 class HandicapScreen extends ConsumerWidget {
   const HandicapScreen({super.key});
 
-  Future<void> _share(BuildContext context, WidgetRef ref, HandicapStatus status, double? monthAgo, List<(int, double)> year, List<RoundWithTee> rounds) async {
+  Future<void> _share(BuildContext context, WidgetRef ref, HandicapStatus status, _Trend trend, List<RoundWithTee> rounds) async {
     final user = ref.read(authStateProvider).valueOrNull;
     final profile = ref.read(userProfileProvider).valueOrNull;
     final service = ref.read(highlightCardServiceProvider);
     final profileName = profile?.name.trim();
     final name = (profileName != null && profileName.isNotEmpty) ? profileName : (user?.displayName ?? 'Golfer');
     final avatar = profile?.avatarUrl ?? user?.photoUrl;
-    final card = _HandicapShareCard(status: status, monthAgo: monthAgo, year: year, rounds: rounds, name: name, avatarUrl: avatar);
+    final card = _HandicapShareCard(status: status, trend: trend, rounds: rounds, name: name, avatarUrl: avatar);
     await FoShareCard.preload(context, banner: _banner, avatarUrl: avatar);
     if (!context.mounted) return;
     await showModalBottomSheet<void>(
@@ -105,8 +111,7 @@ class HandicapScreen extends ConsumerWidget {
     final rounds = ref.watch(last20RoundsProvider).valueOrNull ?? const <RoundWithTee>[];
     final all = ref.watch(_allRoundsProvider).valueOrNull ?? const <Round>[];
     final index = status?.currentIndex;
-    final year = _indexByMonth(all);
-    final monthAgo = status?.lastIndex;
+    final trend = _Trend.of(handicapHistory(all), DateTime.now());
     final top = MediaQuery.paddingOf(context).top;
 
     return Stack(fit: StackFit.expand, children: [
@@ -128,13 +133,13 @@ class HandicapScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 28),
-          _IndexBlock(status: status, monthAgo: monthAgo),
+          _IndexBlock(status: status, trend: trend),
         ]),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 60),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (year.length >= 2) _YearCard(year),
+              if (trend.yearLine != null) _YearCard(trend.year, trend.yearLine!),
               if (index != null) ..._strokes(index, rounds),
               ..._best(status, rounds),
               if (status?.bestSum != null && status!.bestRoundIds.isNotEmpty) ...[
@@ -158,7 +163,7 @@ class HandicapScreen extends ConsumerWidget {
         child: Row(children: [
           if (context.canPop()) FoGlassButton(icon: LucideIcons.chevronLeft, label: 'Back to You', onTap: () => context.pop()),
           const Spacer(),
-          if (index != null && status != null) FoGlassButton(icon: LucideIcons.share, label: 'Share handicap', onTap: () => _share(context, ref, status, monthAgo, year, rounds)),
+          if (index != null && status != null) FoGlassButton(icon: LucideIcons.share, label: 'Share handicap', onTap: () => _share(context, ref, status, trend, rounds)),
         ]),
       ),
     ]);
@@ -243,19 +248,20 @@ class HandicapScreen extends ConsumerWidget {
 }
 
 class _IndexBlock extends StatelessWidget {
-  const _IndexBlock({required this.status, required this.monthAgo});
+  const _IndexBlock({required this.status, required this.trend});
   final HandicapStatus? status;
-  final double? monthAgo;
+  final _Trend trend;
 
   @override
   Widget build(BuildContext context) {
     final s = status;
     final index = s?.currentIndex;
     final white = Fo.onPhotoA(.92);
-    final trend = monthAgo == null || index == null ? null : double.parse((index - monthAgo!).toStringAsFixed(1));
-    final since = DateFormat('MMM').format(DateTime.now().subtract(const Duration(days: 30)));
+    final monthAgo = this.trend.lastMonthStart;
+    final trend = monthAgo == null || index == null ? null : double.parse((index - monthAgo).toStringAsFixed(1));
+    final since = this.trend.lastMonthLabel;
     final low = s?.lowIndex;
-    final atLow = index != null && low != null && index <= low + .001;
+    final atLow = index != null && this.trend.lowestYet;
     final note = index == null
         ? 'Play ${s?.roundsNeededForUpdate ?? 3} more rounds with a marker to get one'
         : [if (atLow) 'Your lowest yet' else if (low != null) 'Low ${low.toStringAsFixed(1)}', 'World Handicap System'].join(' · ');
@@ -308,15 +314,13 @@ class _TrendPill extends StatelessWidget {
 }
 
 class _YearCard extends StatelessWidget {
-  const _YearCard(this.points, {this.chartHeight = 118});
+  const _YearCard(this.points, this.sub, {this.chartHeight = 118});
   final List<(int, double)> points;
+  final String sub;
   final double chartHeight;
 
   @override
   Widget build(BuildContext context) {
-    final change = double.parse((points.last.$2 - points.first.$2).toStringAsFixed(1));
-    final from = DateFormat('MMMM').format(DateTime(2000, points.first.$1));
-    final sub = change == 0 ? 'Level since $from' : '${change < 0 ? 'Down' : 'Up'} ${change.abs().toStringAsFixed(1)} since $from';
     return Semantics(
       label: 'Your index in ${DateTime.now().year}. $sub',
       excludeSemantics: true,
@@ -615,10 +619,9 @@ class _RoundRow extends StatelessWidget {
 
 /// The index as a story image: the number on the photo, then the year and the best eight.
 class _HandicapShareCard extends StatelessWidget {
-  const _HandicapShareCard({required this.status, required this.monthAgo, required this.year, required this.rounds, required this.name, this.avatarUrl});
+  const _HandicapShareCard({required this.status, required this.trend, required this.rounds, required this.name, this.avatarUrl});
   final HandicapStatus status;
-  final double? monthAgo;
-  final List<(int, double)> year;
+  final _Trend trend;
   final List<RoundWithTee> rounds;
   final String name;
   final String? avatarUrl;
@@ -633,10 +636,10 @@ class _HandicapShareCard extends StatelessWidget {
       photoHeight: 320,
       hero: Padding(
         padding: const EdgeInsets.fromLTRB(0, 40, 0, 0),
-        child: _IndexBlock(status: status, monthAgo: monthAgo),
+        child: _IndexBlock(status: status, trend: trend),
       ),
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (year.length >= 2) _YearCard(year, chartHeight: 84),
+        if (trend.yearLine != null) _YearCard(trend.year, trend.yearLine!, chartHeight: 84),
         if (withDiff.isNotEmpty) ...[
           const SizedBox(height: 10),
           Container(

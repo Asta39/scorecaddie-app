@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
 import '../core/database/database.dart' hide Provider;
+import '../core/utils/handicap_trend.dart';
 import '../core/utils/whs_engine.dart';
 import 'app_providers.dart';
 
@@ -209,4 +210,13 @@ final handicapTrendProvider = StreamProvider<List<double>>((ref) {
     final from = history.length > 18 ? history.length - 18 : 0;
     return [for (final p in history.sublist(from)) p.index];
   });
+});
+
+/// Whether the current index is the player's lowest yet: at or below every
+/// index they have had (see [isLowestYet]).
+final handicapLowestYetProvider = StreamProvider<bool>((ref) {
+  final db = ref.watch(databaseProvider);
+  final user = ref.watch(authStateProvider).valueOrNull;
+  if (user == null) return Stream.value(false);
+  return db.watchAllRounds(user.uid).map((all) => isLowestYet(handicapHistory(all)));
 });

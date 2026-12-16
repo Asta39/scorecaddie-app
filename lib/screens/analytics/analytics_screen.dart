@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/database/database.dart' as db;
 import '../../core/services/highlight_card_service.dart';
+import '../../core/utils/handicap_trend.dart';
 import '../../core/utils/whs_engine.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/folio/fo_stat_card.dart';
@@ -134,7 +135,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     final current = h?.currentIndex;
     final white = Fo.onPhotoA(.92);
     final first = history.first;
-    final delta = current != null && first != null ? current - first.$2 : null;
+    // The same baseline as every "since (month)" line: the index going into that month.
+    final base = first == null ? null : indexGoingInto(history.points, first.$1);
+    final delta = current != null && base != null ? current - base : null;
     final since = first == null ? null : DateFormat(first.$1.year == DateTime.now().year ? 'MMMM' : 'MMMM y').format(first.$1);
     final line = current == null
         ? 'Appears after ${h?.roundsNeededForUpdate ?? 3} more rounds'
@@ -711,13 +714,14 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
 class _IndexHistory {
   /// Replayed the same way as the handicap itself, Low Index and caps included.
   _IndexHistory(List<_R> counted) {
-    final history = WHSEngine.indexHistory([
+    points = WHSEngine.indexHistory([
       for (final x in counted)
         if (x.r.scoreDifferential != null) (x.r.playedAt, x.r.scoreDifferential!),
     ]);
-    _after.addAll([for (final p in history) (p.at, p.index)]);
+    _after.addAll([for (final p in points) (p.at, p.index)]);
   }
 
+  late final List<IndexPoint> points;
   final _after = <(DateTime, double)>[];
 
   /// The first index you had, and when.

@@ -828,7 +828,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
 
     // ── your game ──
-    final atLow = index != null && low != null && index <= low + 0.05;
+    // Lowest of every index so far, not just the WHS Low Index (20 scores on).
+    final atLow = index != null && (ref.watch(handicapLowestYetProvider).valueOrNull ?? false);
     final game = FoSection(
       title: 'Your game',
       tone: FoTone.green,

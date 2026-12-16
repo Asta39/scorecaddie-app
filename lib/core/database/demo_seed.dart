@@ -16,6 +16,18 @@ import 'database.dart';
 /// `syncId`, so a second run is a no-op and they are easy to find and remove.
 const demoSyncId = 'demo-seed';
 
+/// Bumped when the seeded season changes: rounds from an older seed are
+/// replaced (on the phone only) the next time the demo build starts.
+const _seasonVersion = 'v2';
+
+/// The demo season's score differentials, oldest first: 20 weekly rounds
+/// improving from about 17 to about 12, written out rather than random so
+/// the story holds together. Every index after the third round is higher
+/// than the last one, so the latest index is both the WHS Low Index and the
+/// lowest the player has had: Today's "Low", the chart under it and the
+/// handicap page's "Your lowest yet" agree.
+const demoSeason = <double>[17, 20, 16, 18, 15, 17, 19, 14, 16, 15, 13, 17, 14, 12, 15, 13, 11, 14, 12, 10];
+
 ///
 /// [prepare] runs once, just before seeding (not on later launches): the app
 /// passes the official course download there, a read-only pull, so rounds
@@ -32,11 +44,17 @@ Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? 
       .get();
   final rng = Random(41); // fixed seed: the same "season" every time
   final now = DateTime.now();
-  if (already.isNotEmpty) {
+  final stale = [for (final r in already) if (!(r.syncId ?? '').startsWith('$demoSyncId-$_seasonVersion-')) r.id];
+  if (already.isNotEmpty && stale.isEmpty) {
     // Rounds were seeded by an earlier build: still add any bag, range
     // sessions or notes it didn't have yet.
     await _seedBagRangeAndNotes(db, uid, now, rng);
     return;
+  }
+  if (stale.isNotEmpty) {
+    // An older season: replace it. Demo rows only, never pushed anywhere.
+    await (db.delete(db.holeScores)..where((h) => h.roundId.isIn(stale))).go();
+    await (db.delete(db.rounds)..where((r) => r.id.isIn(stale))).go();
   }
   if (prepare != null) await prepare();
 
@@ -59,7 +77,7 @@ Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? 
   final home = courses.first;
 
   // ── 20 rounds over five months, improving from ~17 to ~12 ──────────────
-  const roundCount = 20;
+  final roundCount = demoSeason.length;
   final diffs = <double>[];
   double? index;
   double? lowest; // the season's Low Index, for the WHS caps
@@ -70,9 +88,9 @@ Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? 
     final playedAt = DateTime(now.year, now.month, now.day, 7, 10 + rng.nextInt(40))
         .subtract(Duration(days: daysAgo));
 
-    // The golfer's "true" level drifts down across the season.
-    final skill = 17.5 - (i / (roundCount - 1)) * 5.5 + (rng.nextDouble() - .5) * 3;
     final par = c.holes.fold<int>(0, (s, h) => s + h.par);
+    // The adjusted gross that gives this round's differential on these tees.
+    final targetGross = (c.tee.courseRating + demoSeason[i] * c.tee.slopeRating / 113).round();
     final courseHandicap = WHSEngine.calculateCourseHandicap(
       handicapIndex: index ?? 18,
       slopeRating: c.tee.slopeRating,
@@ -82,12 +100,22 @@ Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? 
 
     var total = 0, adjusted = 0, front = 0, back = 0;
     final holeRows = <HoleScoresCompanion>[];
-    // Spread roughly `skill` strokes over par across the 18 holes, harder
-    // holes (low stroke index) taking more of them.
-    final overByHole = _spreadOverPar(skill, c.holes, rng);
+    // Spread the strokes over par across the 18 holes, harder holes (low
+    // stroke index) taking more of them, then make the total exact.
+    final overByHole = _spreadOverPar((targetGross - par).toDouble(), c.holes, rng);
+    final caps = [
+      for (final hole in c.holes) WHSEngine.calculateESCCap(hole.par, courseHandicap, hole.handicapIndex ?? hole.holeNumber),
+    ];
+    final scores = fitToAdjustedGross(
+      [for (var h = 0; h < 18; h++) max(c.holes[h].par - 1, c.holes[h].par + overByHole[h])],
+      pars: [for (final hole in c.holes) hole.par],
+      caps: caps,
+      strokeIndexes: [for (final hole in c.holes) hole.handicapIndex ?? hole.holeNumber],
+      target: targetGross,
+    );
     for (var h = 0; h < 18; h++) {
       final hole = c.holes[h];
-      final score = max(hole.par - 1, hole.par + overByHole[h]);
+      final score = scores[h];
       final putts = score <= hole.par - 1 ? 1 : (rng.nextDouble() < .22 ? 3 : (rng.nextDouble() < .12 ? 1 : 2));
       final gir = score - putts <= hole.par - 2;
       final fairway = hole.par == 3
@@ -101,7 +129,7 @@ Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? 
       } else {
         back += score;
       }
-      adjusted += min(score, WHSEngine.calculateESCCap(hole.par, courseHandicap, hole.handicapIndex ?? hole.holeNumber));
+      adjusted += min(score, caps[h]);
       holeRows.add(HoleScoresCompanion.insert(
         roundId: 0, // set below
         holeNumber: hole.holeNumber,
@@ -144,7 +172,7 @@ Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? 
       handicapAfter: drift.Value(index),
       front9Score: drift.Value(front),
       back9Score: drift.Value(back),
-      syncId: drift.Value('$demoSyncId-$i'),
+      syncId: drift.Value('$demoSyncId-$_seasonVersion-$i'),
       isSynced: const drift.Value(true),
       playedAt: drift.Value(playedAt),
       createdAt: drift.Value(playedAt.add(const Duration(hours: 4, minutes: 20))),
@@ -160,7 +188,7 @@ Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? 
     // hard cap holds every later index at 5.0.
     anchorIndex: drift.Value(lowest),
     isProvisional: const drift.Value(false),
-    provisionalRounds: const drift.Value(roundCount),
+    provisionalRounds: drift.Value(roundCount),
     homeCourseId: drift.Value(home.course.id),
     homeCourseName: drift.Value(home.course.name),
   ));
@@ -284,6 +312,39 @@ const _carry = {
 
 /// Distributes about [overPar] strokes across the holes, weighting harder
 /// holes (lower stroke index), with the odd birdie and blow-up.
+/// Hole scores whose adjusted gross (each hole capped at [caps]) is exactly
+/// [target]: strokes are added to the hardest holes first, one a hole at a
+/// time, and taken off the easiest holes first, down to par before any birdie.
+@visibleForTesting
+List<int> fitToAdjustedGross(List<int> scores, {required List<int> pars, required List<int> caps, required List<int> strokeIndexes, required int target}) {
+  final out = List<int>.of(scores);
+  int adjusted() => [for (var i = 0; i < out.length; i++) min(out[i], caps[i])].fold(0, (a, b) => a + b);
+  final hardestFirst = [for (var i = 0; i < out.length; i++) i]..sort((a, b) => strokeIndexes[a].compareTo(strokeIndexes[b]));
+  // Scores over a cap count as the cap: bring them down to it first.
+  for (var i = 0; i < out.length; i++) {
+    out[i] = min(out[i], caps[i]);
+  }
+  while (adjusted() < target) {
+    var added = false;
+    for (final i in hardestFirst) {
+      if (adjusted() >= target) break;
+      if (out[i] < caps[i]) {
+        out[i]++;
+        added = true;
+      }
+    }
+    if (!added) break; // every hole at its cap
+  }
+  for (final floor in [0, -1]) {
+    for (final i in hardestFirst.reversed) {
+      while (adjusted() > target && out[i] > pars[i] + floor) {
+        out[i]--;
+      }
+    }
+  }
+  return out;
+}
+
 List<int> _spreadOverPar(double overPar, List<CourseHole> holes, Random rng) {
   final result = List<int>.filled(holes.length, 0);
   for (var i = 0; i < holes.length; i++) {
