@@ -10,6 +10,7 @@ import '../../providers/app_providers.dart';
 import '../../widgets/folio/folio.dart';
 import 'coach_dashboard_screen.dart' show nextOccurrence;
 import 'coach_kit.dart';
+import 'coach_session_share.dart';
 
 enum _Filter { running, past, cancelled }
 
@@ -191,7 +192,7 @@ class _CoachSessionsScreenState extends ConsumerState<CoachSessionsScreen> {
           primary: 'Open session',
           onPrimary: () => context.push('/coach/session/${s.id}'),
           secondary: 'Share',
-          onSecondary: () => shareSession(s),
+          onSecondary: () => shareSession(context, ref, s),
         ),
       ]),
     );

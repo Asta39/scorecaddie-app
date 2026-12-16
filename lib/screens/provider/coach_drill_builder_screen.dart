@@ -10,6 +10,7 @@ import '../../widgets/folio/folio.dart';
 import '../../widgets/top_notification.dart';
 import '../auth/setup_kit.dart';
 import '../onboarding/ob_style.dart';
+import 'coach_drill_share.dart';
 import 'coach_kit.dart';
 
 class _Step {
@@ -175,6 +176,18 @@ class _CoachDrillBuilderScreenState extends ConsumerState<CoachDrillBuilderScree
     return ok == true;
   }
 
+  /// Shares the drill as it reads on screen now, edits included.
+  void _share() => shareDrill(
+        context,
+        ref,
+        name: _name.text.trim(),
+        about: _about.text.trim(),
+        area: _category,
+        level: _level,
+        minutes: _minutes,
+        steps: [for (final s in _steps) (s.text.text.trim(), s.balls)],
+      );
+
   @override
   Widget build(BuildContext context) {
     final steps = _steps.length;
@@ -196,6 +209,9 @@ class _CoachDrillBuilderScreenState extends ConsumerState<CoachDrillBuilderScree
       },
       child: FoPage(
         onBack: () => Navigator.of(context).maybePop(),
+        actions: [
+          if (_editing) FoRoundButton(LucideIcons.share, 'Share drill', _ready ? _share : null),
+        ],
         bottom: SafeArea(
           top: false,
           minimum: const EdgeInsets.only(bottom: 12),

@@ -12,6 +12,7 @@ import '../../widgets/notifications/notification_bell.dart';
 import '../onboarding/ob_style.dart';
 import '../profile/profile_screen.dart';
 import 'coach_kit.dart';
+import 'coach_session_share.dart';
 
 /// The coach's colour: the star's gold.
 const coachGold = Color(0xFFB7791F);
@@ -202,7 +203,7 @@ class _CoachDashboardScreenState extends ConsumerState<CoachDashboardScreen> {
           primary: 'Open session',
           onPrimary: () => context.push('/coach/session/${s.id}'),
           secondary: 'Share',
-          onSecondary: () => shareSession(s),
+          onSecondary: () => shareSession(context, ref, s),
         ),
       ]),
     );

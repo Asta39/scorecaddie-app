@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../core/models/coaching_model.dart';
 import '../../widgets/folio/folio.dart';
@@ -453,17 +452,6 @@ class CoachEmpty extends StatelessWidget {
           ],
         ]),
       );
-}
-
-/// Opens the share sheet with a session's details, for players to book.
-void shareSession(CoachingSession s) {
-  final when = sessionDays(s);
-  Share.share(
-    'Join my golf session "${s.name}"${s.location.isEmpty ? '' : ' at ${s.location}'}.\n'
-    '${when.isEmpty ? '' : '$when\n'}'
-    '${kes(s.pricePerSession)} a session\n'
-    'Book it on ScoreCaddie.',
-  );
 }
 
 /// Pill tabs on a card: the picked one is solid black (white in dark mode).

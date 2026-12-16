@@ -15,6 +15,9 @@ class FoShareCard extends StatelessWidget {
     required this.name,
     this.avatarUrl,
     this.photoHeight = 360,
+    this.role,
+    this.fillBody = false,
+    this.scrim = false,
   });
 
   static const double width = 1080, height = 1920;
@@ -30,6 +33,15 @@ class FoShareCard extends StatelessWidget {
   final String name;
   final String? avatarUrl;
   final double photoHeight;
+
+  /// A line under the name in the footer, e.g. "Golf coach · Karen CC".
+  final String? role;
+
+  /// Gives [body] all the room down to the footer, so it can fit itself.
+  final bool fillBody;
+
+  /// Darkens the photo behind the hero, for white text on a pale photo.
+  final bool scrim;
 
   /// Loads every image the card draws, so the captured picture has them all.
   static Future<void> preload(BuildContext context, {required String banner, String? clubName, String? avatarUrl}) async {
@@ -62,6 +74,23 @@ class FoShareCard extends StatelessWidget {
                 child: Stack(
                   children: [
                     Positioned(left: 0, right: 0, top: 0, height: photoHeight, child: FoBanner(asset: banner, fade: 140)),
+                    if (scrim)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: photoHeight - 140,
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0x40000000), Color(0x59000000), Color(0x00000000)],
+                              stops: [0, .55, 1],
+                            ),
+                          ),
+                        ),
+                      ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 22, 16, 18),
                       child: Column(
@@ -69,8 +98,7 @@ class FoShareCard extends StatelessWidget {
                         children: [
                           Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: _wordmark()),
                           hero,
-                          body,
-                          const Spacer(),
+                          if (fillBody) Expanded(child: body) else ...[body, const Spacer()],
                           _footer(),
                         ],
                       ),
@@ -118,7 +146,12 @@ class FoShareCard extends StatelessWidget {
                 : Image(image: NetworkImage(avatarUrl!), fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback),
           ),
           const SizedBox(width: 10),
-          Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(15, weight: FontWeight.w600))),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(15, weight: FontWeight.w600)),
+              if (role != null && role!.isNotEmpty) Text(role!, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(12, color: Fo.sec, height: 16 / 12)),
+            ]),
+          ),
           Text('scorecaddie.app', style: Fo.t(13, color: Fo.sec)),
         ],
       ),

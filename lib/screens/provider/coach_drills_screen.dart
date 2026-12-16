@@ -12,6 +12,7 @@ import '../../widgets/folio/folio.dart';
 import '../../widgets/top_notification.dart';
 import '../onboarding/ob_style.dart';
 import 'coach_drill_builder_screen.dart';
+import 'coach_drill_share.dart';
 import 'coach_kit.dart';
 import 'coach_students_screen.dart' show coachBookingsProvider, groupStudents;
 
@@ -153,6 +154,21 @@ class _CoachDrillsScreenState extends ConsumerState<CoachDrillsScreen> {
               ),
             ]),
           ),
+          const SizedBox(width: 8),
+          Semantics(
+            button: true,
+            label: 'Share ${d['name']}',
+            excludeSemantics: true,
+            child: FoPress(
+              onTap: () => _shareDrill(d),
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: .22), shape: BoxShape.circle),
+                child: const Icon(LucideIcons.share, size: 18, color: Colors.white),
+              ),
+            ),
+          ),
         ]),
         const SizedBox(height: 14),
         Row(children: [
@@ -234,6 +250,17 @@ class _CoachDrillsScreenState extends ConsumerState<CoachDrillsScreen> {
       last: last,
     );
   }
+
+  void _shareDrill(Map<String, dynamic> d) => shareDrill(
+        context,
+        ref,
+        drillId: '${d['id']}',
+        name: '${d['name']}',
+        about: '${d['description'] ?? ''}',
+        area: _area0(d),
+        level: '${d['difficulty'] ?? ''}',
+        minutes: (d['duration_minutes'] as num?)?.toInt(),
+      );
 
   /// Picks a student to send [drill] to.
   void _send(Map<String, dynamic> drill) {

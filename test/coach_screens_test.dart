@@ -13,8 +13,11 @@ import 'package:score_caddie/core/services/coaching_service.dart';
 import 'package:score_caddie/core/services/notification_service.dart';
 import 'package:score_caddie/providers/app_providers.dart';
 import 'package:score_caddie/screens/provider/coach_dashboard_screen.dart';
+import 'package:score_caddie/screens/provider/coach_drill_share.dart';
 import 'package:score_caddie/screens/provider/coach_drills_screen.dart';
 import 'package:score_caddie/screens/provider/coach_payment_management_screen.dart';
+import 'package:score_caddie/screens/provider/coach_session_share.dart';
+import 'package:score_caddie/screens/provider/coach_share.dart';
 import 'package:score_caddie/screens/provider/coach_sessions_screen.dart';
 import 'package:score_caddie/screens/provider/coach_students_screen.dart';
 import 'package:score_caddie/screens/provider/session_details_screen.dart';
@@ -185,6 +188,56 @@ void main() {
     'drills': () => const CoachDrillsScreen(),
     'payments': () => const CoachPaymentManagementScreen(),
   };
+
+  // The drill story card, at its full 1080 × 1920, with the longest text a
+  // coach could give it and with none.
+  for (final long in [true, false]) {
+    testWidgets('drill share card ${long ? 'long' : 'short'}', (tester) async {
+      final w = 'Hit the line in the sand with a wedge, then keep going';
+      await _render(
+        tester,
+        'drill_share_${long ? 'long' : 'short'}',
+        FittedBox(
+          child: DrillShareCard(
+            name: long ? 'Ladder chipping from the fringe to the back pin' : 'Gate putting',
+            about: long ? '$w. $w. $w.' : '',
+            area: long ? 'Short game' : 'Putting',
+            level: long ? 'Intermediate' : '',
+            minutes: long ? 45 : null,
+            steps: long ? [for (var i = 0; i < 8; i++) ('$w until five in a row stop inside a club length', 10)] : const [],
+            banner: drillBanner(long ? 'Short game' : 'Putting'),
+            coachName: long ? 'Wanjiru Kamau-Odhiambo Nyambura' : 'Coach',
+            coachRole: 'Golf coach · Karen Country Club',
+          ),
+        ),
+        const Size(375, 812),
+        true,
+      );
+    });
+  }
+
+  // The session story card: a long name, a full one, and a cancelled one.
+  for (final (label, session) in [
+    ('long', _session('s1', 'Short game in six weeks for weekend golfers who hate bunkers')),
+    ('full', _session('s2', 'Junior academy', enrolled: 6)),
+    ('cancelled', _session('s3', 'Putting lab', status: 'cancelled')),
+  ]) {
+    testWidgets('session share card $label', (tester) async {
+      await _render(
+        tester,
+        'session_share_$label',
+        FittedBox(
+          child: SessionShareCard(
+            session: session,
+            banner: sessionBanner(session),
+            coach: const CoachShareInfo(name: 'Amani Odhiambo', role: 'Golf coach · Karen Country Club'),
+          ),
+        ),
+        const Size(375, 812),
+        true,
+      );
+    });
+  }
 
   for (final size in const [Size(375, 812), Size(360, 640)]) {
     for (final full in [true, false]) {

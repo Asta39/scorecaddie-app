@@ -14,6 +14,7 @@ import '../../widgets/folio/folio.dart';
 import '../../widgets/top_notification.dart';
 import 'coach_dashboard_screen.dart' show nextOccurrence;
 import 'coach_kit.dart';
+import 'coach_session_share.dart';
 
 /// Coach · Session, as on the design canvas: the photo behind the name, a
 /// card for what's happening now (start, take the roll, end), the session in
@@ -172,7 +173,7 @@ class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
                   button(LucideIcons.chevronLeft, 'Back to Sessions', () => context.pop()),
                   const Spacer(),
                   if (session != null) ...[
-                    button(LucideIcons.share, 'Share session', () => shareSession(session)),
+                    button(LucideIcons.share, 'Share session', () => shareSession(context, ref, session)),
                     if (session.status != 'cancelled') ...[
                       const SizedBox(width: 10),
                       button(LucideIcons.pencil, 'Edit session', () => context.push('/coach/session/${session.id}/edit', extra: session)),
@@ -224,7 +225,7 @@ class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
             child: Center(child: CupertinoActivityIndicator()),
           )
         else if (players.isEmpty)
-          CoachEmpty('Nobody has booked yet', body: 'Share the session to fill it.', action: 'Share', onAction: () => shareSession(s))
+          CoachEmpty('Nobody has booked yet', body: 'Share the session to fill it.', action: 'Share', onAction: () => shareSession(context, ref, s))
         else
           CoachRows([
             for (var i = 0; i < players.length; i++)
@@ -338,7 +339,7 @@ class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
               primary: 'Start session',
               onPrimary: () => setOccurrenceLive(context, ref, today, start: true),
               secondary: 'Share',
-              onSecondary: () => shareSession(s),
+              onSecondary: () => shareSession(context, ref, s),
             ),
           ],
         ),
@@ -369,7 +370,7 @@ class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
           CoachCardButtons(
             tone: sessionTone(s),
             primary: 'Share the session',
-            onPrimary: () => shareSession(s),
+            onPrimary: () => shareSession(context, ref, s),
             secondary: next == null ? null : 'Add to calendar',
             onSecondary: next == null ? null : () => _addToCalendar(s, next),
           ),

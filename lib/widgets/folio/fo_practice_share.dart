@@ -29,8 +29,10 @@ Future<void> showPracticeShare(
   required String subtitle,
   required String text,
   String? avatarUrl,
+  String banner = rangeBanner,
+  String? clubName,
 }) async {
-  await FoShareCard.preload(context, banner: rangeBanner, avatarUrl: avatarUrl);
+  await FoShareCard.preload(context, banner: banner, avatarUrl: avatarUrl, clubName: clubName);
   if (!context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,
