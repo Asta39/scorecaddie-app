@@ -43,6 +43,12 @@ app.*.map.json
 *.json
 .env
 !google-services.json
+# Xcode asset catalogs need their Contents.json, or the app icon is dropped
+!ios/Runner/Assets.xcassets/**/Contents.json
+!ios/Runner/Assets.xcassets/Contents.json
+
+# Kotlin compiler caches
+/android/.kotlin/
 
 # Android Studio will place build artifacts here
 /android/app/debug

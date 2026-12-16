@@ -87,6 +87,12 @@
 		</array>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>Score Caddie needs access to the microphone for AI voice shot logging.</string>
+		<key>NSCameraUsageDescription</key>
+		<string>Score Caddie uses the camera to take your profile photo and to scan scorecards and friend codes.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>Score Caddie lets you choose a profile photo or certificate from your photos.</string>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>Score Caddie uses your location during a round to show distances to the green and find nearby courses.</string>
 		<key>UIStatusBarHidden</key>
 		<false/>
 	</dict>
