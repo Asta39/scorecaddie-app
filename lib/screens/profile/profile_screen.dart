@@ -911,7 +911,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             const CoachingCard(),
             const SizedBox(height: 28),
             FoList([
-              FoRow('Home club', tone: FoTone.teal, icon: LucideIcons.mapPin, leading: homeClub == null ? null : FoCrest(homeClub, size: 30, radius: 7), value: homeClub ?? 'Not set', onTap: _showCoursePicker),
               FoRow('Settings', tone: FoTone.grey, icon: LucideIcons.settings, onTap: () => context.push('/profile/settings')),
               FoRow('Help', tone: FoTone.blue, icon: LucideIcons.circleHelp, onTap: () => context.push('/help')),
             ]),
@@ -1496,64 +1495,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       context: context,
       builder: (context) => _QRCodeDialog(profile: profile, ref: ref),
     );
-  }
-
-  void _showCoursePicker() {
-    final coursesAsync = ref.watch(coursesProvider);
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
-      builder: (context) => Container(
-        height: MediaQuery.of(context).size.height * 0.8,
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Set Home Course', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
-            const SizedBox(height: 24),
-            Expanded(
-              child: coursesAsync.when(
-                data: (courses) => ListView.builder(
-                  itemCount: courses.length,
-                  itemBuilder: (context, i) => Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(color: AppColors.grey50, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppColors.grey100)),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                      title: Text(courses[i].name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                      subtitle: Text(courses[i].location, style: const TextStyle(fontWeight: FontWeight.w500)),
-                      onTap: () {
-                        _updateField('homeCourse', courses[i]);
-                        Navigator.pop(context);
-                      },
-                    ),
-                  ),
-                ),
-                loading: () => const Center(child: CupertinoActivityIndicator()),
-                error: (e, s) => Text('Error: $e'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _updateField(String field, dynamic value) async {
-    final db = ref.read(databaseProvider);
-    final user = ref.read(authStateProvider).valueOrNull;
-    if (user == null) return;
-    try {
-      if (field == 'homeCourse') {
-        final course = value as Course;
-        await (db.update(db.userProfiles)..where((u) => u.uid.equals(user.id))).write(UserProfilesCompanion(homeCourseId: drift.Value(course.id), homeCourseName: drift.Value(course.name)));
-      }
-      ref.invalidate(userProfileProvider);
-    } catch (e) {
-      debugPrint('Error updating profile: $e');
-    }
   }
 
   void _showWHSAuditSheet(BuildContext context, HandicapStatus status) => context.push('/profile/handicap');
