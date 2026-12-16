@@ -228,7 +228,18 @@ class _ProviderPreviewScreenState extends ConsumerState<ProviderPreviewScreen> {
           Row(children: [
             if (callTile) Expanded(child: _Action(LucideIcons.phone, 'Call $first', () => _call(p))),
             if (callTile && placeTile != null) const SizedBox(width: 10),
-            if (placeTile != null) Expanded(child: _Action(LucideIcons.mapPin, placeTile.split(',').first.trim(), null, label: 'Coaches at $placeTile')),
+            // The club's crest, never a map pin: the club is the last part of
+            // "Driving range, Karen Country Club" when they name a spot there.
+            if (placeTile != null)
+              Expanded(
+                child: _Action(
+                  null,
+                  placeTile.split(',').first.trim(),
+                  null,
+                  label: 'Coaches at $placeTile',
+                  leading: FoCrest(club ?? placeTile.split(',').last.trim(), size: 22, radius: 6),
+                ),
+              ),
           ]),
           const SizedBox(height: 24),
         ],
@@ -357,11 +368,13 @@ class _BigAvatar extends StatelessWidget {
 
 /// A tile under the name: Call, or where they work (not a link).
 class _Action extends StatelessWidget {
-  const _Action(this.icon, this.text, this.onTap, {this.label});
-  final IconData icon;
+  const _Action(this.icon, this.text, this.onTap, {this.label, this.leading});
+  final IconData? icon;
   final String text;
   final VoidCallback? onTap;
   final String? label;
+  /// Shown instead of [icon], e.g. a club's crest.
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) => onTap == null
@@ -373,7 +386,7 @@ class _Action extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(16)),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, size: 20, color: ink),
+          leading ?? Icon(icon, size: 20, color: ink),
           const SizedBox(height: 4),
           Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(12, weight: FontWeight.w600, color: ink, height: 15 / 12)),
         ]),
