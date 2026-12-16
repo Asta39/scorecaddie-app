@@ -29,6 +29,14 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "Score Caddie"
+        // `-Pdemo=true` (with DEMO_MODE) installs the demo as its own app,
+        // beside the real one, so its sample data never reaches the real
+        // app's local database or a later normal build.
+        if (project.findProperty("demo") == "true") {
+            applicationIdSuffix = ".demo"
+            manifestPlaceholders["appLabel"] = "Score Caddie Demo"
+        }
     }
 
     buildTypes {
