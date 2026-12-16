@@ -234,11 +234,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
   }
 
   Widget _cast(double t, double w) {
-    // The caddie blob dozing, the player golf ball laughing, Daniel looking up
-    // at the logo, the coach star showing off with flips. Sized for a 390pt
-    // screen; narrower phones shrink the cast to fit.
+    // The caddie blob dozing, the player golf ball laughing, the coach star
+    // showing off with flips. Sized for a 390pt screen; narrower phones
+    // shrink the cast to fit.
     final k = math.min(1.0, w / 390);
-    const cast = [('assets/bots/cast_blob.webp', 92.0, 3.25), ('assets/bots/cast_ball.webp', 92.0, 3.36), ('assets/bots/cast_clover.webp', 104.0, 3.30), ('assets/bots/cast_star.webp', 92.0, 3.46)];
+    const cast = [('assets/bots/cast_blob.webp', 92.0, 3.25), ('assets/bots/cast_ball.webp', 92.0, 3.30), ('assets/bots/cast_star.webp', 92.0, 3.46)];
     return ClipRect(
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,

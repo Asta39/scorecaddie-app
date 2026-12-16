@@ -102,8 +102,8 @@ class _ScannerCameraScreenState extends ConsumerState<ScannerCameraScreen> {
                           const SizedBox(height: 4),
                           Text(
                             hasPhoto
-                                ? 'Make sure every score is sharp. Daniel reads each hole and fills in the round for you to check.'
-                                : 'Daniel reads each hole and fills in the round for you to check.',
+                                ? 'Make sure every score is sharp. We read each hole and fill in the round for you to check.'
+                                : 'We read each hole and fill in the round for you to check.',
                             style: Fo.t(17, color: Fo.sec, height: 22 / 17),
                           ),
                         ]),

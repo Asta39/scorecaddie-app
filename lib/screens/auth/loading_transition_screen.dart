@@ -1,76 +1,41 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_theme.dart';
+
 import '../../providers/app_providers.dart';
+import '../../widgets/folio/folio.dart';
+import '../onboarding/ob_style.dart';
 
-class LoadingTransitionScreen extends ConsumerStatefulWidget {
+/// Shown while the router waits on the account (profile loading, role not
+/// known yet). Sign out is there in case it never finishes.
+class LoadingTransitionScreen extends ConsumerWidget {
   final String message;
-  const LoadingTransitionScreen({super.key, this.message = 'Setting up your experience...'});
+  const LoadingTransitionScreen({super.key, this.message = 'Getting your account ready'});
 
   @override
-  ConsumerState<LoadingTransitionScreen> createState() => _LoadingTransitionScreenState();
-}
-
-class _LoadingTransitionScreenState extends ConsumerState<LoadingTransitionScreen> with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _animation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-        duration: const Duration(seconds: 2),
-        vsync: this
-    )..repeat();
-    _animation = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Animated Golf Ball / Icon
-            RotationTransition(
-              turns: _animation,
-              child: Image.asset(
-                'assets/images/final-logo-01.png',
-                width: 80,
-                height: 80,
-                fit: BoxFit.contain,
-              ),
-            ),
-            const SizedBox(height: 32),
-            Text(
-              widget.message,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.grey900,
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Just a moment while we get things ready.',
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.grey500,
-              ),
-            ),
-            const SizedBox(height: 48),
+  Widget build(BuildContext context, WidgetRef ref) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: Ob.overlay,
+      child: Scaffold(
+        backgroundColor: Ob.bg,
+        body: SafeArea(
+          child: Column(children: [
+            const Spacer(),
+            Image.asset('assets/images/logo_mark.png', height: 72, excludeFromSemantics: true),
+            const SizedBox(height: 24),
+            CupertinoActivityIndicator(color: Fo.sec),
+            const SizedBox(height: 16),
+            Semantics(liveRegion: true, child: Text(message, textAlign: TextAlign.center, style: Fo.t(17, weight: FontWeight.w600))),
+            const SizedBox(height: 4),
+            Text('This only takes a moment.', style: Fo.t(15, color: Fo.sec)),
+            const Spacer(),
             TextButton(
               onPressed: () => ref.read(supabaseAuthServiceProvider).signOut(),
-              child: const Text('Sign Out', style: TextStyle(color: AppColors.grey400, fontWeight: FontWeight.bold)),
+              child: Text('Sign out', style: Fo.t(15, weight: FontWeight.w600, color: Fo.sec)),
             ),
-          ],
+            const SizedBox(height: 12),
+          ]),
         ),
       ),
     );

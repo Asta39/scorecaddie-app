@@ -49,7 +49,7 @@ class _PracticeRangeScreenState extends ConsumerState<PracticeRangeScreen> {
 
   // ─── Starting a session ────────────────────────────────────────────────
 
-  Future<void> _createSession(String type, {required bool isVoice, int? drillId, String? coachDrillId, int? targetDistance}) async {
+  Future<void> _createSession(String type, {int? drillId, String? coachDrillId, int? targetDistance}) async {
     final database = ref.read(databaseProvider);
     final user = ref.read(authStateProvider).valueOrNull;
     final syncService = ref.read(syncServiceProvider);
@@ -68,30 +68,11 @@ class _PracticeRangeScreenState extends ConsumerState<PracticeRangeScreen> {
         );
     final full = await (database.select(database.practiceSessions)..where((s) => s.id.equals(sessionId))).getSingleOrNull();
     if (full != null) syncService.syncPracticeSession(full).catchError((e) => debugPrint('Sync error: $e'));
-    if (mounted) context.push('/practice/session/$sessionId?isVoice=$isVoice');
+    if (mounted) context.push('/practice/session/$sessionId');
   }
 
-  /// Voice with Daniel, or typing each shot: asked before any session starts.
-  Future<void> _start(String type, {String title = 'New session', int? drillId, String? coachDrillId}) async {
-    final voice = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useRootNavigator: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => FoSheet(
-        title: title,
-        subtitle: 'How do you want to log your shots?',
-        children: [
-          FoList(color: Fo.sheetCard, [
-            FoRow('Talk to Daniel', tone: FoTone.green, icon: LucideIcons.mic, subtitle: 'Say each shot out loud, Daniel keeps the count', onTap: () => Navigator.pop(ctx, true)),
-            FoRow('Type each shot', tone: FoTone.blue, icon: LucideIcons.penLine, subtitle: 'Pick the club and how it went', onTap: () => Navigator.pop(ctx, false)),
-          ]),
-        ],
-      ),
-    );
-    if (voice == null || !mounted) return;
-    await _createSession(type, isVoice: voice, drillId: drillId, coachDrillId: coachDrillId);
-  }
+  Future<void> _start(String type, {int? drillId, String? coachDrillId}) =>
+      _createSession(type, drillId: drillId, coachDrillId: coachDrillId);
 
   // ─── Notes ─────────────────────────────────────────────────────────────
 
@@ -321,7 +302,7 @@ class _PracticeRangeScreenState extends ConsumerState<PracticeRangeScreen> {
             name: name,
             desc: (d['description'] as String?) ?? '',
             minutes: (d['duration_minutes'] as num?)?.toInt(),
-            onStart: () => _start('COACH_DRILL', title: name, coachDrillId: d['id'] as String?),
+            onStart: () => _start('COACH_DRILL', coachDrillId: d['id'] as String?),
           );
         }(),
       for (final d in drills)
@@ -336,7 +317,7 @@ class _PracticeRangeScreenState extends ConsumerState<PracticeRangeScreen> {
             name: d.name,
             desc: d.description,
             minutes: d.durationMinutes,
-            onStart: () => _start('DRILL', title: d.name, drillId: d.id),
+            onStart: () => _start('DRILL', drillId: d.id),
           );
         }(),
       _buildOwn(),

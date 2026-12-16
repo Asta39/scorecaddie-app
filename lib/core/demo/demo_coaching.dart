@@ -114,7 +114,7 @@ class DemoCoachingService extends CoachingService {
     ('demo-student-02', 'Achieng Otieno', 24.1, '+254 712 000 102'),
     ('demo-student-03', 'Kevin Kiprop', 12.7, '+254 712 000 103'),
     ('demo-student-04', 'Wanjiru Kamau', 28.0, '+254 712 000 104'),
-    ('demo-student-05', 'Daniel Njoroge', 9.6, '+254 712 000 105'),
+    ('demo-student-05', 'Brian Njoroge', 9.6, '+254 712 000 105'),
     ('demo-student-06', 'Faith Wambui', 31.2, '+254 712 000 106'),
     ('demo-student-07', 'Tom Ochieng', 15.3, '+254 712 000 107'),
     ('demo-student-08', 'Grace Muthoni', 22.8, '+254 712 000 108'),

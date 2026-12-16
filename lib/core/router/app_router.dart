@@ -372,8 +372,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/practice/session/:id',
         builder: (context, state) {
           final id = int.parse(state.pathParameters['id']!);
-          final isVoice = state.uri.queryParameters['isVoice'] == 'true';
-          return PracticeSessionScreen(sessionId: id, isVoice: isVoice);
+          return PracticeSessionScreen(sessionId: id);
         },
       ),
       GoRoute(

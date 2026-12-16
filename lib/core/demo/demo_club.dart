@@ -43,7 +43,7 @@ class DemoClub {
     ('Brian Mwangi', 22.1, true),
     ('Wanjiru Kamau', 23.0, false),
     ('Faith Wanjiku', 17.3, true),
-    ('Daniel Ochieng', 9.8, true),
+    ('Kevin Ochieng', 9.8, true),
     ('Grace Njeri', 14.5, true),
     ('Samuel Kariuki', 6.2, true),
     ('Mercy Atieno', 28.0, false),

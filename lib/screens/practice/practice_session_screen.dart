@@ -12,14 +12,12 @@ import '../../providers/app_providers.dart';
 import '../../core/database/database.dart' as db;
 import '../../widgets/folio/fo_page.dart';
 import '../../widgets/folio/folio.dart';
-import 'caddie_orb_screen.dart';
 
 /// Logging a range session: pick a club, set its carry and shape once, then
 /// one tap per ball. Club, carry and shape stay until changed.
 class PracticeSessionScreen extends ConsumerStatefulWidget {
   final int sessionId;
-  final bool isVoice;
-  const PracticeSessionScreen({super.key, required this.sessionId, this.isVoice = false});
+  const PracticeSessionScreen({super.key, required this.sessionId});
 
   @override
   ConsumerState<PracticeSessionScreen> createState() => _PracticeSessionScreenState();
@@ -158,13 +156,13 @@ class _PracticeSessionScreenState extends ConsumerState<PracticeSessionScreen> {
     setState(() => _carry[club.id] = (_carryFor(club) + by).clamp(5, 400));
   }
 
-  Future<void> _logShot(String quality, {double? distanceInUnits}) async {
+  Future<void> _logShot(String quality) async {
     final club = _club;
     if (club == null) return;
     final database = ref.read(databaseProvider);
     final syncService = ref.read(syncServiceProvider);
     final formatter = ref.read(unitFormatterProvider);
-    final distance = formatter.toYards(distanceInUnits ?? _carryFor(club).toDouble());
+    final distance = formatter.toYards(_carryFor(club).toDouble());
 
     HapticFeedback.mediumImpact();
     final shotId = await database.into(database.practiceShots).insert(db.PracticeShotsCompanion.insert(
@@ -173,8 +171,7 @@ class _PracticeSessionScreenState extends ConsumerState<PracticeSessionScreen> {
           clubId: club.id,
           quality: drift.Value(quality),
           distance: drift.Value(distance),
-          // Typed sessions record the shape picked above the buttons.
-          shotShape: drift.Value(widget.isVoice ? null : _shape),
+          shotShape: drift.Value(_shape),
           timestamp: drift.Value(DateTime.now()),
         ));
     final shot = await (database.select(database.practiceShots)..where((s) => s.id.equals(shotId))).getSingleOrNull();
@@ -218,25 +215,6 @@ class _PracticeSessionScreenState extends ConsumerState<PracticeSessionScreen> {
     final updated = await (database.select(database.practiceSessions)..where((s) => s.id.equals(widget.sessionId))).getSingleOrNull();
     if (updated != null) await ref.read(syncServiceProvider).syncPracticeSession(updated);
     if (mounted) context.pushReplacement('/practice/summary/${widget.sessionId}');
-  }
-
-  void _openCaddieOrb(String clubType) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => SizedBox(
-        height: MediaQuery.of(context).size.height * 0.94,
-        child: CaddieOrbScreen(
-          preselectedClub: clubType,
-          onShotSaved: (shotData) {
-            final quality = shotData['quality']?.toString().toUpperCase() ?? 'GOOD';
-            final distance = double.tryParse(shotData['distance']?.toString() ?? '');
-            _logShot(quality, distanceInUnits: distance);
-          },
-        ),
-      ),
-    );
   }
 
   // ─── Page ──────────────────────────────────────────────────────────────
@@ -297,7 +275,7 @@ class _PracticeSessionScreenState extends ConsumerState<PracticeSessionScreen> {
               if (_clubs.isNotEmpty)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, bottom + 12),
-                  child: widget.isVoice ? _voiceLogger() : _typedLogger(),
+                  child: _typedLogger(),
                 ),
             ]),
           ),
@@ -408,10 +386,7 @@ class _PracticeSessionScreenState extends ConsumerState<PracticeSessionScreen> {
           final n = counts[c.id] ?? 0;
           final fg = on ? Ob.bg : Ob.textBase.color!;
           return FoPress(
-            onTap: () {
-              setState(() => _selectedClubId = c.id);
-              if (widget.isVoice) _openCaddieOrb(c.type);
-            },
+            onTap: () => setState(() => _selectedClubId = c.id),
             label: '${c.type}${n > 0 ? ', $n balls' : ''}',
             child: Container(
               height: 36,
@@ -570,27 +545,6 @@ class _PracticeSessionScreenState extends ConsumerState<PracticeSessionScreen> {
         style: Fo.t(13, color: Fo.sec, height: 18 / 13),
       ),
     ]);
-  }
-
-  Widget _voiceLogger() {
-    final club = _club;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      decoration: BoxDecoration(color: Ob.cardFill, borderRadius: BorderRadius.circular(22)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Text('Hit, then tell Daniel how it went', style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
-        const SizedBox(height: 2),
-        Text('He logs the club, carry and strike for you.', style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
-        const SizedBox(height: 14),
-        FoPill(
-          label: 'Talk to Daniel',
-          icon: LucideIcons.mic,
-          background: Fo.green,
-          foreground: Fo.onAccent,
-          onTap: club == null ? null : () => _openCaddieOrb(club.type),
-        ),
-      ]),
-    );
   }
 
   Widget _noClubs() {

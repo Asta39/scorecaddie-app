@@ -17,7 +17,6 @@ import '../../widgets/top_notification.dart';
 import '../onboarding/ob_app.dart';
 import '../onboarding/ob_forms.dart';
 import '../onboarding/ob_style.dart';
-import '../onboarding/ob_widgets.dart';
 
 /// Admin-only screen: scan a player's paper scorecard and submit / certify it
 /// for a formal competition. Reuses the existing Gemini AI scanner pipeline.
@@ -391,12 +390,9 @@ class _ScanStep extends ConsumerWidget {
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
       children: [
-        ObGuideRow(
-          botAsset: isLoading ? ObBot.clover.happy : ObBot.clover.idle,
-          botLabel: 'Daniel the clover',
-          text: isLoading ? 'Reading $first\'s card…' : 'Snap $first\'s card and I\'ll read every hole.',
-          size: 84,
-          fontSize: 17,
+        _ScanNote(
+          icon: LucideIcons.scanLine,
+          text: isLoading ? 'Reading $first\'s card…' : 'Snap $first\'s card and we\'ll read every hole.',
         ),
         const SizedBox(height: 18),
         ObCard(
@@ -494,14 +490,11 @@ class _ReviewStep extends ConsumerWidget {
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
-            ObGuideRow(
-              botAsset: missing > 0 ? ObBot.clover.idle : ObBot.clover.happy,
-              botLabel: 'Daniel the clover',
+            _ScanNote(
+              icon: missing > 0 ? LucideIcons.circleAlert : LucideIcons.circleCheck,
               text: missing > 0
-                  ? 'I couldn\'t read $missing hole${missing == 1 ? '' : 's'}. Tap ${missing == 1 ? 'it' : 'them'} to fill in.'
+                  ? 'We couldn\'t read $missing hole${missing == 1 ? '' : 's'}. Tap ${missing == 1 ? 'it' : 'them'} to fill in.'
                   : 'Read it: $gross gross for $first. Check it, then certify.',
-              size: 80,
-              fontSize: 16,
             ),
             const SizedBox(height: 16),
             Row(children: [
@@ -648,3 +641,29 @@ class _HoleRow extends StatelessWidget {
   }
 }
 
+/// One line from the scanner about the card, beside an icon.
+class _ScanNote extends StatelessWidget {
+  const _ScanNote({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: ObCard(
+        padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+        child: Row(children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(color: Ob.lime.withValues(alpha: .16), borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, size: 20, color: Ob.lime),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, style: Ob.body(16, weight: FontWeight.w600, height: 1.35))),
+        ]),
+      ),
+    );
+  }
+}

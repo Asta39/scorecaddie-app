@@ -100,7 +100,6 @@ class Achievement {
     Achievement(id: 'club_event', title: 'On the Tee Sheet', description: 'Enter your first club competition.', icon: LucideIcons.ticket, category: AchievementCategory.social, points: 20),
 
     // Practice
-    Achievement(id: 'voice_100', title: 'Daniel’s 100', description: 'Log 100 shots out loud with Daniel.', icon: LucideIcons.mic, category: AchievementCategory.practice, points: 50),
     Achievement(id: 'drill_done', title: 'Homework Done', description: 'Finish a drill your coach set you.', icon: LucideIcons.clipboardCheck, category: AchievementCategory.practice, points: 30),
     Achievement(id: 'practice_streak', title: 'Range Rat', description: 'Practise three times a week, three weeks running.', icon: LucideIcons.dumbbell, category: AchievementCategory.practice, points: 100),
   ];

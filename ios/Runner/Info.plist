@@ -85,8 +85,6 @@
 			<string>UIInterfaceOrientationLandscapeLeft</string>
 			<string>UIInterfaceOrientationLandscapeRight</string>
 		</array>
-		<key>NSMicrophoneUsageDescription</key>
-		<string>Score Caddie needs access to the microphone for AI voice shot logging.</string>
 		<key>NSCameraUsageDescription</key>
 		<string>Score Caddie uses the camera to take your profile photo and to scan scorecards and friend codes.</string>
 		<key>NSPhotoLibraryUsageDescription</key>

@@ -62,7 +62,7 @@ class PlayScreen extends ConsumerWidget {
             _header('Rounds', link: rounds.isEmpty ? null : 'See all ${rounds.length}', onLink: () => context.push('/rounds-history')),
             if (rounds.isNotEmpty) ...[_recent(context, rounds.take(3).toList()), const SizedBox(height: 12)],
             FoList([
-              FoRow('Scan a paper card', tone: FoTone.pink, icon: LucideIcons.scanLine, subtitle: 'Daniel reads it for you', onTap: () => context.push('/scanner/camera')),
+              FoRow('Scan a paper card', tone: FoTone.pink, icon: LucideIcons.scanLine, subtitle: 'We read the scores for you', onTap: () => context.push('/scanner/camera')),
             ]),
           ]),
         ),
