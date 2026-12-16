@@ -24,6 +24,7 @@ import '../provider/coach_dashboard_screen.dart' show nextOccurrence;
 import '../social/components/club_chip.dart' show shortClubName;
 import 'review_sheet.dart';
 import 'session_row.dart';
+import '../../core/utils/rating_summary.dart';
 
 const _coachTop = Color(0xFF45C6DC);
 const _coachBottom = Color(0xFF178EA4);
@@ -188,8 +189,7 @@ class _ProviderPreviewScreenState extends ConsumerState<ProviderPreviewScreen> {
 
     final price = p.price == null || p.price == 0 ? null : _kes.format(p.price);
     // Reviews on the page are the truth; the stored rating can lag or be a placeholder.
-    final reviewCount = reviews.isNotEmpty ? reviews.length : p.totalReviews;
-    final ratingValue = reviews.isNotEmpty ? reviews.fold<int>(0, (a, r) => a + r.rating) / reviews.length : p.rating;
+    final (rating: ratingValue, count: reviewCount) = ratingSummary(reviews, storedRating: p.rating, storedCount: p.totalReviews);
     // The book card already offers Call, except on a coach's Book card. A caddie's club is in the subtitle.
     final callTile = hasPhone && coach && open != null;
     final placeTile = coach ? place : null;

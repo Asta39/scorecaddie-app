@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/models/coaching_model.dart';
+import '../../core/utils/rating_summary.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/folio/folio.dart';
 import '../../widgets/notifications/notification_bell.dart';
@@ -89,7 +90,8 @@ class _CoachDashboardScreenState extends ConsumerState<CoachDashboardScreen> {
         if (nextOccurrence(s) case final at?) (s, at),
     ]..sort((a, b) => a.$2.compareTo(b.$2));
     final available = (profile?.providerStatus ?? 'OFFLINE') == 'AVAILABLE';
-    final rating = ((live?['rating'] ?? stats?['rating'] ?? 0) as num).toDouble();
+    final reviews = profile?.uid == null ? null : ref.watch(providerReviewsProvider(profile!.uid!)).valueOrNull;
+    final rating = ratingSummary(reviews ?? const [], storedRating: ((live?['rating'] ?? stats?['rating'] ?? 0) as num).toDouble()).rating;
     final views = ((live?['views'] ?? stats?['views'] ?? 0) as num).toInt();
     final joined30 = (stats?['activity'] as num?)?.toInt() ?? 0;
     final studentCount = (stats?['students'] as num?)?.toInt() ?? {for (final e in students) e['player_id']}.length;

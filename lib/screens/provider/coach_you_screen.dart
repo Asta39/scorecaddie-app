@@ -16,6 +16,7 @@ import '../../widgets/folio/folio.dart';
 import '../onboarding/ob_style.dart';
 import 'coach_kit.dart';
 import 'coach_students_screen.dart' show coachBookingsProvider, groupStudents;
+import '../../core/utils/rating_summary.dart';
 
 /// Coach · You, as on the design canvas: who you are, your numbers, what
 /// you charge, your bio and reviews, then account rows.
@@ -51,8 +52,9 @@ class CoachYouScreen extends ConsumerWidget {
     final name = (profile?.name.trim().isNotEmpty ?? false) ? profile!.name.trim() : (provider?.name ?? 'Coach');
     final clubs = _list(provider?.coursesJson);
     final specs = _list(provider?.specializationsJson);
-    final rating = ((stats?['rating'] ?? provider?.rating ?? 0) as num).toDouble();
-    final reviewCount = reviews.isNotEmpty ? reviews.length : (provider?.totalReviews ?? 0);
+    final summary = ratingSummary(reviews, storedRating: ((stats?['rating'] ?? provider?.rating ?? 0) as num).toDouble(), storedCount: provider?.totalReviews);
+    final rating = summary.rating;
+    final reviewCount = summary.count;
     final years = provider?.experience ?? 0;
     final bio = provider?.bio?.trim() ?? '';
     final paidUp = students.where((s) => !s.owes).length;
