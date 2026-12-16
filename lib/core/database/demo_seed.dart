@@ -18,7 +18,7 @@ const demoSyncId = 'demo-seed';
 
 /// Bumped when the seeded season changes: rounds from an older seed are
 /// replaced (on the phone only) the next time the demo build starts.
-const _seasonVersion = 'v2';
+const _seasonVersion = 'v3';
 
 /// The demo season's score differentials, oldest first: 20 weekly rounds
 /// improving from about 17 to about 12, written out rather than random so
@@ -26,7 +26,7 @@ const _seasonVersion = 'v2';
 /// than the last one, so the latest index is both the WHS Low Index and the
 /// lowest the player has had: Today's "Low", the chart under it and the
 /// handicap page's "Your lowest yet" agree.
-const demoSeason = <double>[17, 20, 16, 18, 15, 17, 19, 14, 16, 15, 13, 17, 14, 12, 15, 13, 11, 14, 12, 10];
+const demoSeason = <double>[17, 20, 16, 18, 15, 17, 19, 14, 16, 15, 13, 17, 13, 12, 15, 13, 11, 14, 12, 10];
 
 ///
 /// [prepare] runs once, just before seeding (not on later launches): the app
