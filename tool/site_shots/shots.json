@@ -1,0 +1,19 @@
+[
+  {"role": "player", "name": "today", "route": "/", "cards": []},
+  {"role": "player", "name": "handicap", "route": "/profile/handicap", "cards": [{"name": "handicap", "box": [49, 1761, 1157, 2593]}]},
+  {"role": "player", "name": "play", "route": null, "cards": []},
+  {"role": "player", "name": "scoring", "route": null, "cards": [{"name": "scoring", "box": [23, 184, 1183, 2551], "snap": false}]},
+  {"role": "player", "name": "tee-time", "route": null, "cards": [{"name": "tee-time", "box": [49, 793, 1157, 1770]}]},
+  {"role": "player", "name": "stats", "route": null, "cards": [{"name": "stats", "box": [619, 1266, 1157, 1815]}]},
+  {"role": "player", "name": "range", "route": "/range", "cards": [{"name": "range", "box": [49, 711, 1157, 1484]}]},
+  {"role": "player", "name": "club", "route": null, "cards": []},
+  {"role": "player", "name": "club-event", "route": null, "screen": false, "cards": [{"name": "club", "box": [49, 448, 1157, 1156]}]},
+  {"role": "coach", "name": "today", "route": null, "cards": [{"name": "next-up", "box": [49, 744, 1157, 1539]}]},
+  {"role": "coach", "name": "sessions", "route": null, "cards": []},
+  {"role": "coach", "name": "students", "route": null, "cards": [{"name": "students", "box": [49, 1530, 1157, 2245], "snap": false}]},
+  {"role": "coach", "name": "drills", "route": null, "cards": [{"name": "drills", "box": [49, 661, 1157, 1301]}]},
+  {"role": "coach", "name": "share", "route": null, "cards": [{"name": "share", "box": [293, 1184, 913, 2256], "snap": false, "radius": 48}]},
+  {"role": "coach", "name": "money", "route": null, "cards": [{"name": "money", "box": [49, 468, 1157, 1109]}]},
+  {"role": "coach", "name": "you", "route": null, "cards": []},
+  {"role": "coach", "name": "page", "route": null, "cards": [{"name": "page", "box": [49, 1160, 1157, 2208], "snap": false}]}
+]
