@@ -247,7 +247,10 @@ class _AddButtonState extends State<_AddButton> with SingleTickerProviderStateMi
   void _open() {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
-    _anchor = box.localToGlobal(Offset.zero) & box.size;
+    // Measured against the overlay the strip is drawn in, not the screen:
+    // FitWidth scales the whole app, so screen points would be scaled twice.
+    final overlay = Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    _anchor = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
     HapticFeedback.selectionClick();
     _portal.show();
     _anim.duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 420);

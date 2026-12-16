@@ -80,14 +80,10 @@ class _SignaturePadState extends State<SignaturePad> {
             borderRadius: BorderRadius.circular(16),
             child: GestureDetector(
               onPanUpdate: (details) {
-                // Adjust position relative to the container rather than the parent column
-                final containerBox = context.findRenderObject() as RenderBox;
-                final containerOffset = containerBox.localToGlobal(Offset.zero);
-                final adjustedX = details.globalPosition.dx - containerOffset.dx;
-                final adjustedY = details.globalPosition.dy - containerOffset.dy - 28; // offset title/label space
-
+                // The touch inside the pad itself. (Screen positions are off
+                // here: FitWidth scales the whole app up on wide phones.)
                 setState(() {
-                  _points.add(Offset(adjustedX, adjustedY));
+                  _points.add(details.localPosition);
                 });
                 widget.onSigned(_points);
               },
