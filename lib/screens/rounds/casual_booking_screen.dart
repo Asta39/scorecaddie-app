@@ -9,8 +9,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/providers/club_feed_provider.dart';
+import '../../core/reciprocal/reciprocal_display.dart';
+import '../../core/reciprocal/reciprocal_models.dart';
+import '../../core/reciprocal/reciprocal_repository.dart' show DemoReciprocalRepository;
 import '../../providers/auth_providers.dart';
 import '../../providers/booking_providers.dart';
+import '../../providers/reciprocal_providers.dart';
 import '../../providers/social_providers.dart';
 import '../../widgets/folio/fo_page.dart';
 import '../../widgets/folio/folio.dart';
@@ -28,9 +32,14 @@ class _Slot {
   bool get full => blocked || open <= 0;
 }
 
-/// Book a tee time in four steps: club, day and time, players, review.
+/// Book a tee time in four steps: club, day and time, players, review. At a
+/// partner club the review shows the reciprocal rate, and booking issues the
+/// reciprocal pass with the tee time.
 class CasualBookingScreen extends ConsumerStatefulWidget {
-  const CasualBookingScreen({super.key});
+  const CasualBookingScreen({super.key, this.courseName});
+
+  /// Starts on this club (by name), e.g. from a partner on the Club page.
+  final String? courseName;
 
   @override
   ConsumerState<CasualBookingScreen> createState() => _CasualBookingScreenState();
@@ -49,6 +58,9 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
   final List<Map<String, dynamic>> _guests = []; // {id, name, avatarUrl, type: app_user|guest}
   bool _remind = true;
   bool _booking = false;
+
+  /// 18 or 9; only partners with a 9-hole reciprocal rate offer the choice.
+  int _holes = 18;
 
   List<Map<String, dynamic>> _courses = [];
   bool _loadingCourses = true;
@@ -89,7 +101,8 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
       setState(() {
         _courses = byName.values.toList();
         _loadingCourses = false;
-        _courseId ??= _home?['id']?.toString();
+        final asked = widget.courseName == null ? null : _norm(widget.courseName!);
+        _courseId ??= _courses.where((c) => asked != null && _norm(c['name'].toString()) == asked).firstOrNull?['id']?.toString() ?? _home?['id']?.toString();
       });
     } catch (e) {
       debugPrint('Booking: courses: $e');
@@ -108,6 +121,23 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
   }
 
   Map<String, dynamic>? get _course => _courses.where((c) => c['id'].toString() == _courseId).firstOrNull;
+
+  /// The home club's partner that plays this course, if it is one.
+  ReciprocalPartner? _partnerFor(Map<String, dynamic>? c) =>
+      c == null ? null : ref.watch(reciprocalPartnerForCourseProvider((courseId: c['id']?.toString(), courseName: c['name'].toString())));
+
+  ReciprocalPartner? get _partner => _partnerFor(_course);
+
+  /// Whether the partner turns reciprocal visitors away on this day.
+  bool _blocked(DateTime d) => _partner?.terms != null && ReciprocalText.isBlocked(d, _partner!.terms!.blockedWeekdays);
+
+  /// Whether the player can use the reciprocal rate on the chosen day; null
+  /// for courses that aren't partners, or while it's being checked.
+  ReciprocalEligibility? get _eligibility {
+    final p = _partner;
+    if (p == null || _date == null) return null;
+    return ref.watch(reciprocalEligibilityProvider((hostClubId: p.clubId!, day: _date!, holes: _holes))).valueOrNull;
+  }
 
   static String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -164,7 +194,7 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
 
   bool get _canContinue => switch (_step) {
         0 => _courseId != null,
-        1 => _date != null && _time != null,
+        1 => _date != null && _time != null && !_blocked(_date!),
         _ => true,
       };
 
@@ -172,6 +202,7 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
   Future<DateTime> _firstOpenDay(String courseId) async {
     for (var i = 0; i < 14; i++) {
       final d = _today.add(Duration(days: i));
+      if (_courseId == courseId && _blocked(d)) continue;
       final slots = await _sheet(courseId, d).catchError((_) => <_Slot>[]);
       if (slots.any((s) => !s.full)) return d;
     }
@@ -193,6 +224,10 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
     if (course == null || _date == null || _time == null) return;
     setState(() => _booking = true);
     final when = '${DateFormat('EEE d MMM').format(_date!)} at $_time';
+    // Read before the await: the page may be gone by the time the pass is made.
+    final partner = _partner;
+    final usePass = partner != null && (_eligibility?.eligible ?? false);
+    String? bookingId;
     try {
       final user = ref.read(authStateProvider).valueOrNull;
       if (user == null) throw Exception('Not signed in');
@@ -214,6 +249,7 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
           ],
         );
         ref.read(demoTeeTimesProvider.notifier).state = [...ref.read(demoTeeTimesProvider), booking];
+        bookingId = booking.id;
       } else {
         final res = await supabase.from('casual_tee_time_bookings').insert({
           'course_id': course['id'],
@@ -223,7 +259,7 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
           'status': 'CONFIRMED',
           'payment_status': 'PENDING',
         }).select().single();
-        final bookingId = res['id'];
+        bookingId = res['id'].toString();
         await supabase.from('casual_tee_time_players').insert({
           'booking_id': bookingId,
           'user_id': user.id,
@@ -242,13 +278,39 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
         ref.invalidate(casualTeeTimeBookingsProvider);
       }
       if (!mounted) return;
-      TopNotification.showSuccess(context, 'You’re booked: $when');
+      if (usePass) {
+        final message = await _issuePass(partner, bookingId, when);
+        if (!mounted) return;
+        message.$1 ? TopNotification.showSuccess(context, message.$2) : TopNotification.showError(context, message.$2);
+      } else {
+        TopNotification.showSuccess(context, 'You’re booked: $when');
+      }
       context.pushReplacement('/tee-times');
     } catch (e) {
       debugPrint('Booking error: $e');
       if (mounted) TopNotification.showError(context, 'Couldn’t book $when. Try another time.');
     } finally {
       if (mounted) setState(() => _booking = false);
+    }
+  }
+
+  /// Issues the reciprocal pass for a booking just made. The booking stands
+  /// either way; returns whether it worked and what to tell the golfer.
+  Future<(bool, String)> _issuePass(ReciprocalPartner partner, String? bookingId, String when) async {
+    final repo = ref.read(reciprocalRepositoryProvider);
+    try {
+      final pass = repo is DemoReciprocalRepository
+          ? await repo.requestPass(partner.clubId!, _date!, holes: _holes, bookingId: bookingId, teeTime: _time)
+          : await repo.requestPass(partner.clubId!, _date!, holes: _holes, bookingId: bookingId);
+      refreshReciprocal(ref.invalidate);
+      return pass.isApproved
+          ? (true, 'You’re booked: $when. Your reciprocal pass is ready.')
+          : (true, 'You’re booked: $when. ${pass.homeClubName ?? 'Your club'} approves your pass next.');
+    } on ReciprocalException catch (e) {
+      return (false, 'You’re booked: $when, but no reciprocal pass. ${ReciprocalText.reason(e.code, host: partner.name, blockedWeekdays: partner.terms?.blockedWeekdays ?? const [], advanceDays: partner.terms?.advanceDays)}');
+    } catch (e) {
+      debugPrint('Reciprocal pass: $e');
+      return (false, 'You’re booked: $when, but the reciprocal pass didn’t go through. Visitor rates apply.');
     }
   }
 
@@ -360,7 +422,32 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
       })];
     }
     final home = _home;
-    final others = _courses.where((c) => c != home).toList();
+    final partners = _courses.where((c) => c != home && _partnerFor(c) != null).toList();
+    final others = _courses.where((c) => c != home && !partners.contains(c)).toList();
+    Widget row(Map<String, dynamic> c, {required bool first, required bool last}) => _ClubRow(
+          course: c,
+          first: first,
+          last: last,
+          selected: _courseId == c['id'].toString(),
+          saturday: _saturday,
+          sheet: _sheet,
+          peek: _peek,
+          partnerLine: ref.watch(reciprocalCourseLineProvider((courseId: c['id']?.toString(), courseName: c['name'].toString()))),
+          onTap: () async {
+            final id = c['id'].toString();
+            setState(() {
+              if (_courseId != id) {
+                _time = null;
+                _holes = 18;
+                // A day picked for another club may be closed to visitors here.
+                if (_date != null && _partnerFor(c)?.terms != null && ReciprocalText.isBlocked(_date!, _partnerFor(c)!.terms!.blockedWeekdays)) _date = null;
+              }
+              _courseId = id;
+            });
+            _date ??= await _firstOpenDay(id);
+            if (mounted) _goTo(1);
+          },
+        );
     return [
       if (home != null) ...[
         _h2('Your home club'),
@@ -382,26 +469,13 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
         ),
         const SizedBox(height: 28),
       ],
-      _h2(home == null ? 'Clubs' : 'Other clubs'),
-      for (var i = 0; i < others.length; i++)
-        _ClubRow(
-          course: others[i],
-          first: i == 0,
-          last: i == others.length - 1,
-          selected: _courseId == others[i]['id'].toString(),
-          saturday: _saturday,
-          sheet: _sheet,
-          peek: _peek,
-          onTap: () async {
-            final id = others[i]['id'].toString();
-            setState(() {
-              if (_courseId != id) _time = null;
-              _courseId = id;
-            });
-            _date ??= await _firstOpenDay(id);
-            if (mounted) _goTo(1);
-          },
-        ),
+      if (partners.isNotEmpty) ...[
+        _h2('Partner clubs', sub: 'Reciprocal rates for ${ref.watch(homeClubNameProvider) ?? 'your club’s'} members.'),
+        for (var i = 0; i < partners.length; i++) row(partners[i], first: i == 0, last: i == partners.length - 1),
+        const SizedBox(height: 28),
+      ],
+      _h2(home == null && partners.isEmpty ? 'Clubs' : 'Other clubs'),
+      for (var i = 0; i < others.length; i++) row(others[i], first: i == 0, last: i == others.length - 1),
     ];
   }
 
@@ -410,7 +484,13 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
   List<Widget> _timeStep() {
     final days = [for (var i = 0; i < 14; i++) _today.add(Duration(days: i))];
     final date = _date ?? _today;
+    final partner = _partner;
+    final terms = partner?.terms;
     return [
+      if (partner != null && terms != null) ...[
+        _partnerBanner(partner, terms),
+        const SizedBox(height: 20),
+      ],
       LayoutBuilder(builder: (context, c) {
         final w = (c.maxWidth - 4 * 8) / 5; // five days across, more to the right
         return SizedBox(
@@ -423,10 +503,13 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
             itemBuilder: (_, i) {
               final d = days[i];
               final on = DateUtils.isSameDay(d, date);
+              // Closed to reciprocal visitors: greyed out, and picking it explains why.
+              final closed = _blocked(d);
+              final fill = on ? (closed ? Fo.sec : Fo.green) : (closed ? Fo.fill : Ob.cardFill);
               return Semantics(
                 button: true,
                 selected: on,
-                label: DateFormat('EEEE d MMMM').format(d),
+                label: '${DateFormat('EEEE d MMMM').format(d)}${closed ? ', closed to reciprocal visitors' : ''}',
                 excludeSemantics: true,
                 child: FoPress(
                   onTap: () => setState(() {
@@ -435,11 +518,11 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
                   }),
                   child: Container(
                     width: w,
-                    decoration: BoxDecoration(color: on ? Fo.green : Ob.cardFill, borderRadius: BorderRadius.circular(16)),
+                    decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(16)),
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Text(_dayShort(d), style: Fo.t(13, weight: FontWeight.w600, color: on ? _onAccent : Fo.sec, height: 16 / 13)),
                       const SizedBox(height: 2),
-                      Text('${d.day}', style: Fo.t(22, weight: FontWeight.w700, color: on ? _onAccent : null, height: 26 / 22)),
+                      Text('${d.day}', style: Fo.t(22, weight: FontWeight.w700, color: on ? _onAccent : (closed ? Fo.sec : null), height: 26 / 22).copyWith(decoration: closed && !on ? TextDecoration.lineThrough : null, decorationColor: Fo.sec)),
                     ]),
                   ),
                 ),
@@ -449,6 +532,12 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
         );
       }),
       const SizedBox(height: 28),
+      if (_blocked(date))
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _h2(DateFormat('EEE d MMM').format(date)),
+          _note('${ReciprocalText.reason(ReciprocalReason.blockedDay, host: partner!.name, blockedWeekdays: terms!.blockedWeekdays)} Pick another day.'),
+        ])
+      else
       FutureBuilder<List<_Slot>>(
         future: _sheet(_courseId!, date),
         builder: (context, snap) {
@@ -511,6 +600,42 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
             Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(12, color: on ? _onAccent : Fo.sec, height: 16 / 12)),
           ]),
         ),
+      ),
+    );
+  }
+
+  /// The reciprocal terms at a partner, above its tee sheet.
+  Widget _partnerBanner(ReciprocalPartner p, ReciprocalTerms t) {
+    final e = _eligibility;
+    final line = [
+      'Reciprocal ${ReciprocalText.kes(t.fee18)}',
+      if (e != null) ?ReciprocalText.visitsLeft(e) else ?ReciprocalText.cap(t),
+    ].join(' · ');
+    final closed = t.blockedWeekdays.isEmpty ? null : 'No reciprocal visitors on ${ReciprocalText.weekdays(t.blockedWeekdays)}';
+    final refused = e != null && !e.eligible && !ReciprocalReason.dayOnly.contains(e.reason);
+    return Semantics(
+      container: true,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(color: refused ? Fo.fill : Fo.tint, borderRadius: BorderRadius.circular(16)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 1), child: Icon(LucideIcons.ticket, size: 20, color: refused ? Fo.sec : Fo.green)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(refused ? 'Visitor rates apply' : line, style: Fo.t(15, weight: FontWeight.w600, height: 20 / 15)),
+              Text(
+                refused
+                    ? ReciprocalText.reason(e.reason, host: p.name, home: e.homeClubName)
+                    : [
+                        'Partner of ${e?.homeClubName ?? ref.watch(homeClubNameProvider) ?? 'your club'}',
+                        ?closed,
+                      ].join(' · '),
+                style: Fo.t(13, color: Fo.sec, height: 18 / 13),
+              ),
+            ]),
+          ),
+        ]),
       ),
     );
   }
@@ -815,23 +940,103 @@ class _CasualBookingScreenState extends ConsumerState<CasualBookingScreen> {
           ),
         );
     final home = _home?['id']?.toString() == _courseId;
+    final partner = _partner;
+    final terms = partner?.terms;
+    final e = _eligibility;
+    final reciprocal = partner != null && e != null && e.eligible;
     return [
       _card(Column(children: [
         row(FoTone.green, LucideIcons.flag, 'Course', course['name'].toString(), 0, last: false, leading: FoCrest(course['name'].toString(), size: 30, radius: 7, logoUrl: course['logo_url']?.toString())),
         row(FoTone.pink, LucideIcons.calendar, 'Date and time', '${DateFormat('EEE d MMM').format(_date!)} · $_time', 1, last: false),
         row(FoTone.indigo, LucideIcons.users, 'Players', _who(), 2, last: true),
       ])),
+      if (partner != null && terms != null) ...[
+        const SizedBox(height: 28),
+        _h2('Reciprocal rate', sub: 'As a ${e?.homeClubName ?? ref.watch(homeClubNameProvider) ?? 'partner club'} member'),
+        if (e == null)
+          const Padding(padding: EdgeInsets.all(20), child: Center(child: CupertinoActivityIndicator()))
+        else
+          _rateCard(partner, terms, e),
+      ],
       const SizedBox(height: 12),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Text(
-          home
-              ? 'Green fees are paid at the pro shop. You can cancel from My tee times.'
-              : 'Green fees are paid at the pro shop, and guest rates may apply away from your home club. You can cancel from My tee times.',
+          switch (null) {
+            _ when home => 'Green fees are paid at the pro shop. You can cancel from My tee times.',
+            _ when reciprocal => [
+                'Pay ${ReciprocalText.kes(e.feeKes ?? 0)} at the ${partner.name} pro shop; caddies are paid there as usual.',
+                if (e.homeApproval == 'manual') '${e.homeClubName ?? 'Your club'} approves the pass before you play, and you’ll see it in My tee times.' else 'Your pass is ready in My tee times as soon as you book.',
+                if (ReciprocalText.certificateNeeded(e.certificateRequired, _date!)) 'Bring your handicap certificate.',
+                if (!e.guestsAllowed && _guests.any((g) => g['type'] == 'guest')) 'Guests pay visitor rates.',
+                'You can cancel from My tee times.',
+              ].join(' '),
+            _ when partner != null && e != null => '${ReciprocalText.reason(e.reason, host: partner.name, home: e.homeClubName, blockedWeekdays: terms?.blockedWeekdays ?? const [], advanceDays: terms?.advanceDays)} Green fees are paid at the pro shop. You can cancel from My tee times.',
+            _ => 'Green fees are paid at the pro shop, and guest rates may apply away from your home club. You can cancel from My tee times.',
+          },
           style: Fo.t(13, color: Fo.sec, height: 18 / 13),
         ),
       ),
     ];
+  }
+
+  /// The fee at a partner, 18 or 9 holes, and the visits left.
+  Widget _rateCard(ReciprocalPartner p, ReciprocalTerms t, ReciprocalEligibility e) {
+    final refused = !e.eligible && e.reason != ReciprocalReason.holesNotOffered;
+    Widget option(int holes, int fee) {
+      final on = _holes == holes;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          label: '$holes holes, ${ReciprocalText.kes(fee)}',
+          excludeSemantics: true,
+          child: FoPress(
+            onTap: () => setState(() => _holes = holes),
+            child: Container(
+              height: 64,
+              decoration: BoxDecoration(color: on ? Fo.green : Fo.fill, borderRadius: BorderRadius.circular(14)),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text(ReciprocalText.kes(fee), style: Fo.t(20, weight: FontWeight.w700, color: on ? _onAccent : null, height: 25 / 20)),
+                Text('$holes holes', style: Fo.t(13, color: on ? _onAccent : Fo.sec, height: 18 / 13)),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final left = ReciprocalText.visitsLeft(e);
+    return _card(Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (refused) ...[
+          Text('Visitor rates apply', style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17)),
+          const SizedBox(height: 2),
+          Text(ReciprocalText.reason(e.reason, host: p.name, home: e.homeClubName), style: Fo.t(15, color: Fo.sec, height: 20 / 15)),
+        ] else ...[
+          if (t.fee9 != null)
+            Row(children: [option(18, t.fee18), const SizedBox(width: 8), option(9, t.fee9!)])
+          else
+            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+              Text(ReciprocalText.kes(t.fee18), style: Fo.t(28, weight: FontWeight.w700, height: 34 / 28)),
+              const SizedBox(width: 6),
+              Text('18 holes', style: Fo.t(15, color: Fo.sec)),
+            ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            Icon(LucideIcons.ticket, size: 16, color: Fo.green),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                [?left, if (e.homeApproval == 'manual') 'Needs your club’s OK' else 'Pass issued with the booking'].join(' · '),
+                style: Fo.t(13, weight: FontWeight.w600, color: Fo.green, height: 18 / 13),
+              ),
+            ),
+          ]),
+        ],
+      ]),
+    ));
   }
 
   // ── Pieces ──────────────────────────────────────────────────────────────
@@ -1039,8 +1244,11 @@ class _HomeClubCardState extends State<_HomeClubCard> {
 
 /// A club in the list, with when Saturday's first open time is.
 class _ClubRow extends StatefulWidget {
-  const _ClubRow({required this.course, required this.first, required this.last, required this.selected, required this.saturday, required this.sheet, required this.peek, required this.onTap});
+  const _ClubRow({required this.course, required this.first, required this.last, required this.selected, required this.saturday, required this.sheet, required this.peek, required this.onTap, this.partnerLine});
   final Map<String, dynamic> course;
+
+  /// The reciprocal rate and visits left, for a partner club.
+  final String? partnerLine;
   final bool first, last, selected;
   final DateTime saturday;
   final Future<List<_Slot>> Function(String courseId, DateTime day) sheet;
@@ -1075,7 +1283,7 @@ class _ClubRowState extends State<_ClubRow> {
         return Semantics(
           button: true,
           selected: widget.selected,
-          label: [c['name'].toString(), if (sub.isNotEmpty) sub].join(', '),
+          label: [c['name'].toString(), if (sub.isNotEmpty) sub, ?widget.partnerLine].join(', '),
           excludeSemantics: true,
           child: ClipRRect(
             borderRadius: radius,
@@ -1089,12 +1297,12 @@ class _ClubRowState extends State<_ClubRow> {
                 child: Padding(
                   padding: const EdgeInsets.only(left: 16),
                   child: Row(children: [
-                    FoCrest(c['name'].toString()),
+                    FoCrest(c['name'].toString(), logoUrl: c['logo_url']?.toString()),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 62),
-                        padding: const EdgeInsets.only(right: 16),
+                        padding: EdgeInsets.fromLTRB(0, widget.partnerLine == null ? 0 : 10, 16, widget.partnerLine == null ? 0 : 10),
                         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: widget.last ? Colors.transparent : Fo.sep))),
                         child: Row(children: [
                           Expanded(
@@ -1103,6 +1311,10 @@ class _ClubRowState extends State<_ClubRow> {
                               if (sub.isNotEmpty) ...[
                                 const SizedBox(height: 1),
                                 Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                              ],
+                              if (widget.partnerLine case final line?) ...[
+                                const SizedBox(height: 1),
+                                Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(13, weight: FontWeight.w600, color: Fo.green, height: 18 / 13)),
                               ],
                             ]),
                           ),
