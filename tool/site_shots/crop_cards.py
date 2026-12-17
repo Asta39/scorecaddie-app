@@ -83,7 +83,7 @@ def crop_card(im, box, radius=CARD_RADIUS, page=PAGE, snap=True):
 def save_small(im, path, limit=400_000):
     """Save as PNG, or, when that is over limit bytes, as WebP next to it (same name, .webp).
 
-    WebP is tried lossless first, then at quality 95 down to 90, alpha kept. (A palette PNG
+    WebP is tried lossless first, then at quality 95 down to 80, alpha kept. (A palette PNG
     merged the white cards into the #F2F2F7 page.) Returns the path written.
     """
     import io
@@ -97,7 +97,7 @@ def save_small(im, path, limit=400_000):
     out = path
     if len(data) > limit:
         out = os.path.splitext(path)[0] + '.webp'
-        for kw in ({'lossless': True, 'quality': 80, 'method': 4}, *({'quality': q, 'method': 6, 'alpha_quality': 100} for q in (95, 92, 90))):
+        for kw in ({'lossless': True, 'quality': 80, 'method': 4}, *({'quality': q, 'method': 6, 'alpha_quality': 100} for q in (95, 92, 90, 85, 80))):
             data = encode('WEBP', **kw)
             if len(data) <= limit:
                 break
