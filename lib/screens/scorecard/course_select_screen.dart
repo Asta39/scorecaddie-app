@@ -307,13 +307,18 @@ class _CourseSelectScreenState extends ConsumerState<CourseSelectScreen> {
     return d < 1000 ? '${d.round()} m' : '${(d / 1000).toStringAsFixed(d < 10000 ? 1 : 0)} km';
   }
 
-  FoRow _row(db.Course c, String meta, String? value) => FoRow(
+  FoRow _row(db.Course c, String meta, String? value) {
+    // At a partner of the home club: the reciprocal fee and visits left.
+    final partner = ref.watch(reciprocalCourseLineProvider((courseId: c.supabaseId, courseName: c.name)));
+    final sub = [if (meta.isNotEmpty) meta, ?partner].join('\n');
+    return FoRow(
         c.name,
         leading: FoCrest(c.name, size: 36, radius: 10),
-        subtitle: meta.isEmpty ? null : meta,
+        subtitle: sub.isEmpty ? null : sub,
         value: value,
         onTap: () => _onCourseSelected(c),
       );
+  }
 
   Widget _section(String title, List<FoRow> rows) {
     if (rows.isEmpty) return const SizedBox.shrink();

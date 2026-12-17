@@ -6,7 +6,10 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:go_router/go_router.dart';
+
 import '../../core/database/database.dart' as db;
+import '../../core/providers/club_feed_provider.dart' show homeClubNameProvider;
 import '../../providers/app_providers.dart';
 import '../../widgets/folio/fo_page.dart';
 import '../../widgets/folio/folio.dart';
@@ -144,6 +147,7 @@ class CourseIntelScreen extends ConsumerWidget {
             FoCrest(c.name, size: 64, radius: 16),
           ]),
         ),
+        _PartnerCard(courseId: c.supabaseId, courseName: c.name),
         const SizedBox(height: 28),
         IntrinsicHeight(
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -369,6 +373,51 @@ class CourseIntelScreen extends ConsumerWidget {
                 ),
             ]),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// On a partner of the player's home club: the reciprocal fee and visits
+/// left (or why the rate doesn't apply), with a way to book.
+class _PartnerCard extends ConsumerWidget {
+  const _PartnerCard({required this.courseId, required this.courseName});
+  final String? courseId;
+  final String courseName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final key = (courseId: courseId, courseName: courseName);
+    final partner = ref.watch(reciprocalPartnerForCourseProvider(key));
+    final line = ref.watch(reciprocalCourseLineProvider(key));
+    if (partner == null || line == null) return const SizedBox.shrink();
+    final home = ref.watch(homeClubNameProvider);
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Semantics(
+        button: true,
+        label: 'Reciprocal partner of ${home ?? 'your club'}. $line. Book a tee time',
+        excludeSemantics: true,
+        child: FoPress(
+          onTap: () => context.push('/book-tee-time', extra: {'courseName': courseName}),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(color: Fo.tint, borderRadius: BorderRadius.circular(18)),
+            child: Row(children: [
+              const FoTile(FoTone.green, LucideIcons.ticket, size: 36, radius: 10, iconSize: 19),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Partner of ${home ?? 'your club'}', style: Fo.t(13, color: Fo.sec, height: 18 / 13)),
+                  Text(line, style: Fo.t(15, weight: FontWeight.w600, height: 20 / 15)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              Text('Book', style: Fo.t(15, weight: FontWeight.w600, color: Fo.green)),
+              Icon(LucideIcons.chevronRight, size: 16, color: Fo.green),
+            ]),
+          ),
         ),
       ),
     );
