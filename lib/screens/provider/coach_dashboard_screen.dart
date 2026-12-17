@@ -49,6 +49,20 @@ int runsThisWeek(CoachingSession s, [DateTime? from]) {
   return n;
 }
 
+/// How many students first booked with the coach after [since]. One student
+/// with several bookings counts once, and only from their first booking.
+int newStudentsSince(List<Map<String, dynamic>> enrollments, DateTime since) {
+  final first = <String, DateTime>{};
+  for (final e in enrollments) {
+    final player = e['player_id'] as String?;
+    final at = DateTime.tryParse(e['enrolled_at'] as String? ?? '');
+    if (player == null || at == null) continue;
+    final seen = first[player];
+    if (seen == null || at.isBefore(seen)) first[player] = at;
+  }
+  return first.values.where((at) => at.isAfter(since)).length;
+}
+
 /// Coach · Today, as on the design canvas: the photo behind the title, the
 /// next session on a teal card, bookings on or off, the week in figures,
 /// money in and owed, shortcuts, and the newest students.
@@ -93,7 +107,7 @@ class _CoachDashboardScreenState extends ConsumerState<CoachDashboardScreen> {
     final reviews = profile?.uid == null ? null : ref.watch(providerReviewsProvider(profile!.uid!)).valueOrNull;
     final rating = ratingSummary(reviews ?? const [], storedRating: ((live?['rating'] ?? stats?['rating'] ?? 0) as num).toDouble()).rating;
     final views = ((live?['views'] ?? stats?['views'] ?? 0) as num).toInt();
-    final joined30 = (stats?['activity'] as num?)?.toInt() ?? 0;
+    final joined30 = newStudentsSince(students, now.subtract(const Duration(days: 30)));
     final studentCount = (stats?['students'] as num?)?.toInt() ?? {for (final e in students) e['player_id']}.length;
     final week = running.fold<int>(0, (a, s) => a + runsThisWeek(s, now));
 
