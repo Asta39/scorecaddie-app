@@ -10,7 +10,7 @@ import 'database_providers.dart';
 import 'package:drift/drift.dart' as drift;
 import '../core/config/app_config.dart';
 import '../core/demo/demo_coaching.dart';
-import '../core/database/demo_seed.dart' show demoPlayerName;
+import '../core/database/demo_seed.dart' show demoJoinedAt, demoPlayerName;
 
 final supabaseClientProvider = Provider<supabase.SupabaseClient>((ref) {
   return supabase.Supabase.instance.client;
@@ -58,6 +58,7 @@ final userProfileProvider = StreamProvider<db.UserProfile?>((ref) {
           name: coach ? DemoCoachingService.coachName : demoPlayerName,
           avatarUrl: const drift.Value(null),
           profileComplete: true,
+          createdAt: demoJoinedAt(DateTime.now()),
         ));
   }
   return profile;

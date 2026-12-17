@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../database/database.dart' as db;
+import '../database/demo_seed.dart' show demoJoinedAt;
 import '../models/competition.dart';
 import '../models/notification_model.dart';
 import '../services/leaderboard_service.dart';
@@ -128,10 +129,11 @@ class DemoClub {
     return out;
   }
 
-  /// Your friends as the device stores them.
-  static List<db.Friend> friends() => [
+  /// Your friends as the device stores them, made in the weeks after you
+  /// joined (a friend's page says when you became friends).
+  static List<db.Friend> friends({DateTime? now}) => [
         for (final i in [2, 0, 4, 1])
-          db.Friend(id: -(i + 1), userId: me, friendId: _pid(i), friendName: _people[i].$1, isCoach: false, isStudent: false, addedAt: DateTime(2026, 3 + i, 4)),
+          db.Friend(id: -(i + 1), userId: me, friendId: _pid(i), friendName: _people[i].$1, isCoach: false, isStudent: false, addedAt: demoJoinedAt(now ?? DateTime.now()).add(Duration(days: 4 + i * 9))),
       ];
 
   /// A request waiting for you, from Grace.

@@ -36,6 +36,12 @@ const demoSeason = <double>[17, 20, 16, 18, 15, 17, 19, 14, 16, 15, 13, 17, 13, 
 /// The made-up name the demo player shows (`--dart-define=DEMO_ROLE=player`).
 const demoPlayerName = 'Njeri Wambugu';
 
+/// When the demo account shows as joined: two weeks before the season's
+/// first round (about 19 weeks back), so You's "Joined" month comes before
+/// the rounds it counts. The real account's own sign-up date is untouched.
+DateTime demoJoinedAt(DateTime now) =>
+    DateTime(now.year, now.month, now.day).subtract(Duration(days: 2 + (demoSeason.length - 1) * 7 + 2 + 14));
+
 Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? prepare}) async {
   if (!AppConfig.demoMode) return;
 
