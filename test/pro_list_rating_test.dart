@@ -44,7 +44,7 @@ void main() {
         allProvidersProvider.overrideWith((ref) => Stream.value([amani])),
         activeClubProvider.overrideWith((ref) => null),
         pendingInteractionsProvider.overrideWith((ref) => const AsyncValue.data(<db.Interaction>[])),
-        providerReviewsProvider('amani').overrideWith((ref) => Stream.value([_review(1, 5), _review(2, 5), _review(3, 5)])),
+        listedProReviewsProvider.overrideWith((ref) async => {'amani': [_review(1, 5), _review(2, 5), _review(3, 5)]}),
       ],
       child: MaterialApp.router(routerConfig: GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => const CaddieMarketplaceScreen())])),
     ));

@@ -702,7 +702,8 @@ class _ProRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final coach = _isCoach(p);
     // The same rating and count as their page: from the reviews it shows.
-    final reviews = ref.watch(providerReviewsProvider(p.userId)).valueOrNull ?? const <db.Review>[];
+    // One batched query for the whole list, not a realtime stream per row.
+    final reviews = ref.watch(listedProReviewsProvider.select((a) => a.valueOrNull?[p.userId])) ?? const <db.Review>[];
     final (:rating, :count) = ratingSummary(reviews, storedRating: p.rating, storedCount: p.totalReviews);
     final club = _list(p.coursesJson).firstOrNull ?? p.coachingLocation;
     // At other clubs: what they are and where. At yours: what they're good at.

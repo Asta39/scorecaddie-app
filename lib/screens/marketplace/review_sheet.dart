@@ -78,6 +78,7 @@ class _ReviewSheetState extends ConsumerState<_ReviewSheet> {
         ));
         await ref.read(syncServiceProvider).syncReview(review);
         await local.updateProviderRating(p.userId);
+        ref.invalidate(listedProReviewsProvider);
       }
       if (!mounted) return;
       HapticFeedback.mediumImpact();

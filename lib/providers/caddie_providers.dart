@@ -341,30 +341,71 @@ final providerInteractionsProvider = StreamProvider<List<db.Interaction>>((ref) 
 /// Demo builds: reviews written in the app for demo pros, kept on the phone.
 final demoReviewsProvider = StateProvider<Map<String, List<db.Review>>>((ref) => const {});
 
-final providerReviewsProvider = StreamProvider.family<List<db.Review>, String>((ref, providerId) {
+/// Demo builds: the made-up reviews a pro has, or null when they are real.
+List<db.Review>? _demoReviews(Ref ref, String providerId) {
   // Demo coach: made-up reviews, held on the phone.
-  if (AppConfig.demoCoach) return Stream.value(DemoCoachingService.reviews(providerId));
+  if (AppConfig.demoCoach) return DemoCoachingService.reviews(providerId);
   if (AppConfig.demoMode && providerId.startsWith('demo-pro-')) {
     final mine = ref.watch(demoReviewsProvider)[providerId] ?? const <db.Review>[];
-    return Stream.value([...mine, if (providerId == 'demo-pro-amani') ...DemoCoachingService.reviews(providerId)]);
+    return [...mine, if (providerId == 'demo-pro-amani') ...DemoCoachingService.reviews(providerId)];
   }
+  return null;
+}
+
+db.Review _reviewFromRow(Map<String, dynamic> data) => db.Review(
+      id: data['id'] ?? 0,
+      providerId: data['provider_id'],
+      playerId: data['player_id'],
+      playerName: data['player_name'] ?? 'Golfer',
+      playerAvatar: data['player_avatar'],
+      rating: data['rating'] ?? 5,
+      comment: data['comment'] ?? '',
+      createdAt: data['createdAt'] != null ? DateTime.tryParse(data['createdAt']) ?? DateTime.now() : DateTime.now(),
+    );
+
+final providerReviewsProvider = StreamProvider.family<List<db.Review>, String>((ref, providerId) {
+  final demo = _demoReviews(ref, providerId);
+  if (demo != null) return Stream.value(demo);
   return ref.watch(supabaseClientProvider)
       .from('Review')
       .stream(primaryKey: ['id'])
       .eq('provider_id', providerId)
       .order('createdAt', ascending: false)
-      .map((list) {
-        return list.map((data) => db.Review(
-          id: data['id'] ?? 0,
-          providerId: data['provider_id'],
-          playerId: data['player_id'],
-          playerName: data['player_name'] ?? 'Golfer',
-          playerAvatar: data['player_avatar'],
-          rating: data['rating'] ?? 5,
-          comment: data['comment'] ?? '',
-          createdAt: data['createdAt'] != null ? DateTime.tryParse(data['createdAt']) ?? DateTime.now() : DateTime.now(),
-        )).toList();
-      });
+      .map((list) => list.map(_reviewFromRow).toList());
+});
+
+/// The pros list's reviews for every listed pro, by provider id. One plain
+/// query (in chunks), not a realtime channel per row: the list holds every
+/// caddie in the country, and a channel each would hit Supabase's
+/// per-client channel limit. Refetched when the listed pros change.
+final listedProReviewsProvider = FutureProvider.autoDispose<Map<String, List<db.Review>>>((ref) async {
+  final ids = ref.watch(allProvidersProvider.select((a) => (a.valueOrNull ?? const <db.Provider>[]).map((p) => p.userId).join(',')));
+  if (ids.isEmpty) return const {};
+  final out = <String, List<db.Review>>{};
+  final remote = <String>[];
+  for (final id in ids.split(',').toSet()) {
+    final demo = _demoReviews(ref, id);
+    if (demo != null) {
+      out[id] = demo;
+    } else {
+      remote.add(id);
+    }
+  }
+  if (remote.isEmpty) return out;
+  final supabase = ref.watch(supabaseClientProvider);
+  const chunk = 100, page = 1000;
+  for (var i = 0; i < remote.length; i += chunk) {
+    final batch = remote.sublist(i, i + chunk > remote.length ? remote.length : i + chunk);
+    for (var from = 0;; from += page) {
+      final rows = await supabase.from('Review').select().inFilter('provider_id', batch).order('id').range(from, from + page - 1);
+      for (final row in rows) {
+        final r = _reviewFromRow(row);
+        (out[r.providerId] ??= []).add(r);
+      }
+      if (rows.length < page) break;
+    }
+  }
+  return out;
 });
 
 final currentProviderProvider = StreamProvider<db.Provider?>((ref) {
