@@ -47,9 +47,26 @@ class CropCardTest(unittest.TestCase):
             path = os.path.join(d, 'n.png')
             round_corners(photo, 20).save(path, optimize=True)
             self.assertGreater(os.path.getsize(path), 400_000)
-            save_small(round_corners(photo, 20), path)
+            path = save_small(round_corners(photo, 20), path)
             self.assertLessEqual(os.path.getsize(path), 400_000)
             out = Image.open(path).convert('RGBA')
+            self.assertEqual(out.getpixel((0, 0))[3], 0)
+
+    def test_save_small_keeps_white_cards_off_the_grey_page(self):
+        # A screen-like picture over the limit: grain everywhere (so it won't
+        # compress), a page-grey band and a white card band side by side.
+        w, h = 1200, 1600
+        grain = Image.effect_noise((w, h), 40).convert('RGB')
+        im = Image.new('RGB', (w, h), PAGE)
+        im.paste(grain.crop((0, 0, w, h // 3)), (0, 0))
+        im.paste((255, 255, 255), (100, 1000, 1100, 1500))  # white card on the page grey
+        with tempfile.TemporaryDirectory() as d:
+            path = save_small(round_corners(im, 20), os.path.join(d, 'n.png'))
+            self.assertLessEqual(os.path.getsize(path), 400_000)
+            out = Image.open(path).convert('RGBA')
+            card, page = out.getpixel((600, 1250)), out.getpixel((50, 1250))
+            self.assertGreaterEqual(min(card[:3]), 252, f'card {card}')
+            self.assertLessEqual(abs(page[0] - 242) + abs(page[1] - 242) + abs(page[2] - 247), 4, f'page {page}')
             self.assertEqual(out.getpixel((0, 0))[3], 0)
 
     def test_round_corners_keeps_size(self):

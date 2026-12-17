@@ -8,6 +8,7 @@ shots.json entries: {"role", "name", "route", "screen"?, "cards": [{"name", "box
 Raw captures are <raw_dir>/<role>-<name>.png (1206 x 2622, iPhone 17 at 3x).
 Writes <out_dir>/<role>/<name>.png (whole screen, rounded like the device) and
 <out_dir>/<role>/cards/<card>.png (each card snapped to its real edges, rounded).
+A picture over 400 KB as PNG is written as .webp instead (see save_small).
 """
 import json
 import os
@@ -80,12 +81,29 @@ def crop_card(im, box, radius=CARD_RADIUS, page=PAGE, snap=True):
 
 
 def save_small(im, path, limit=400_000):
-    """Save a PNG, falling back to a 256-colour palette (alpha kept) when it is over limit bytes."""
-    im.save(path, optimize=True)
-    for colours in (256, 128, 64):
-        if os.path.getsize(path) <= limit:
-            return
-        im.quantize(colours, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG).save(path, optimize=True)
+    """Save as PNG, or, when that is over limit bytes, as WebP next to it (same name, .webp).
+
+    WebP is tried lossless first, then at quality 95 down to 90, alpha kept. (A palette PNG
+    merged the white cards into the #F2F2F7 page.) Returns the path written.
+    """
+    import io
+
+    def encode(fmt, **kw):
+        buf = io.BytesIO()
+        im.save(buf, fmt, **kw)
+        return buf.getvalue()
+
+    data = encode('PNG', optimize=True)
+    out = path
+    if len(data) > limit:
+        out = os.path.splitext(path)[0] + '.webp'
+        for kw in ({'lossless': True, 'quality': 80, 'method': 4}, *({'quality': q, 'method': 6, 'alpha_quality': 100} for q in (95, 92, 90))):
+            data = encode('WEBP', **kw)
+            if len(data) <= limit:
+                break
+    with open(out, 'wb') as f:
+        f.write(data)
+    return out
 
 
 def main(manifest, raw_dir, out_dir):
@@ -99,11 +117,12 @@ def main(manifest, raw_dir, out_dir):
         role_dir = os.path.join(out_dir, s['role'])
         os.makedirs(os.path.join(role_dir, 'cards'), exist_ok=True)
         if s.get('screen', True):
-            save_small(round_corners(im, SCREEN_RADIUS), os.path.join(role_dir, f"{s['name']}.png"))
+            written = save_small(round_corners(im, SCREEN_RADIUS), os.path.join(role_dir, f"{s['name']}.png"))
+            print(os.path.relpath(written, out_dir))
         for c in s.get('cards', []):
             out = crop_card(im, c['box'], c.get('radius', CARD_RADIUS), c.get('page', PAGE), c.get('snap', True))
-            save_small(out, os.path.join(role_dir, 'cards', f"{c['name']}.png"))
-            print(f"{s['role']}/{c['name']}: {out.size[0]}x{out.size[1]}")
+            written = save_small(out, os.path.join(role_dir, 'cards', f"{c['name']}.png"))
+            print(f"{os.path.relpath(written, out_dir)}: {out.size[0]}x{out.size[1]}")
 
 
 if __name__ == '__main__':

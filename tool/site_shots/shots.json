@@ -1,8 +1,9 @@
 [
   {"role": "player", "name": "today", "route": "/", "cards": []},
-  {"role": "player", "name": "handicap", "route": "/profile/handicap", "cards": [{"name": "handicap", "box": [49, 1761, 1157, 2593]}]},
+  {"role": "player", "name": "handicap", "route": "/profile/handicap", "cards": []},
+  {"role": "player", "name": "handicap-best", "route": null, "screen": false, "cards": [{"name": "handicap", "box": [49, 1601, 1157, 2434]}]},
   {"role": "player", "name": "play", "route": null, "cards": []},
-  {"role": "player", "name": "scoring", "route": null, "cards": [{"name": "scoring", "box": [23, 184, 1183, 2551], "snap": false}]},
+  {"role": "player", "name": "scoring", "route": null, "cards": [{"name": "scoring", "box": [23, 190, 1183, 1460], "snap": false}]},
   {"role": "player", "name": "tee-time", "route": null, "cards": [{"name": "tee-time", "box": [49, 793, 1157, 1770]}]},
   {"role": "player", "name": "stats", "route": null, "cards": [{"name": "stats", "box": [619, 1266, 1157, 1815]}]},
   {"role": "player", "name": "range", "route": "/range", "cards": [{"name": "range", "box": [49, 711, 1157, 1484]}]},
