@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/config/app_config.dart';
 import '../core/database/database.dart' as db;
 import 'auth_providers.dart';
 import 'database_providers.dart';
+import 'reciprocal_providers.dart';
 
 final userBookingsProvider = StreamProvider<List<db.Booking>>((ref) {
   final user = ref.watch(authStateProvider).valueOrNull;
@@ -215,13 +217,24 @@ final casualTeeTimeBookingsProvider = FutureProvider.autoDispose<List<CasualTeeT
   }).toList();
 });
 
-/// Cancels one of your bookings (the slot opens for others again).
+/// Cancels one of your bookings (the slot opens for others again), and its
+/// reciprocal pass, so the visit no longer counts against the cap.
 Future<void> cancelTeeTime(WidgetRef ref, CasualTeeTimeBooking booking) async {
   if (AppConfig.demoMode) {
     final list = ref.read(demoTeeTimesProvider);
     ref.read(demoTeeTimesProvider.notifier).state = [for (final b in list) b.id == booking.id ? b.copyWith(status: 'CANCELLED') : b];
-    return;
+  } else {
+    await ref.read(supabaseClientProvider).from('casual_tee_time_bookings').update({'status': 'CANCELLED'}).eq('id', booking.id);
+    ref.invalidate(casualTeeTimeBookingsProvider);
   }
-  await ref.read(supabaseClientProvider).from('casual_tee_time_bookings').update({'status': 'CANCELLED'}).eq('id', booking.id);
-  ref.invalidate(casualTeeTimeBookingsProvider);
+  try {
+    final repo = ref.read(reciprocalRepositoryProvider);
+    final now = DateTime.now();
+    for (final p in await repo.myPasses()) {
+      if (p.bookingId == booking.id && p.isLive(now)) await repo.cancelPass(p.id);
+    }
+  } catch (e) {
+    debugPrint('Cancel reciprocal pass: $e');
+  }
+  refreshReciprocal(ref.invalidate);
 }
