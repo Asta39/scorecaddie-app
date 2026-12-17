@@ -188,6 +188,16 @@ Future<void> seedDemoData(AppDatabase db, String uid, {Future<void> Function()? 
   }
 
   // ── Profile: home club and the resulting index ──────────────────────────
+  // The demo database is a file of its own (see databaseFileName) and may not
+  // have the account's profile yet: give it one to hold the demo index.
+  if (await db.getProfile(uid) == null) {
+    await db.insertProfile(UserProfilesCompanion.insert(
+      uid: drift.Value(uid),
+      name: const drift.Value(demoPlayerName),
+      role: const drift.Value('player'),
+      profileComplete: const drift.Value(true),
+    ));
+  }
   await (db.update(db.userProfiles)..where((u) => u.uid.equals(uid))).write(UserProfilesCompanion(
     handicap: drift.Value(index),
     // Without this the account's starting 0.0 stays the Low Index and the

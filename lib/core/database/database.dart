@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import '../config/app_config.dart';
 
 part 'database.g.dart';
 
@@ -789,10 +790,18 @@ class AppDatabase extends _$AppDatabase {
   }
 }
 
+/// The phone's database file. Demo builds ([AppConfig.demoMode]) keep their
+/// made-up rounds, index, home club and toggles in a file of their own, so
+/// the real account's database never holds demo data and a later normal
+/// build can't sync it to the live account. Normal builds open the same file
+/// as always. Sign-in lives in Supabase's own storage, not here, so a demo
+/// build stays signed in to the same account.
+String databaseFileName({bool demo = AppConfig.demoMode}) => demo ? 'score_caddie_demo.sqlite' : 'score_caddie.sqlite';
+
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dir = await getApplicationDocumentsDirectory();
-    final file = File(p.join(dir.path, 'score_caddie.sqlite'));
+    final file = File(p.join(dir.path, databaseFileName()));
     return NativeDatabase.createInBackground(file);
   });
 }
