@@ -17,7 +17,7 @@
   {"role": "coach", "name": "money", "route": null, "cards": [{"name": "money", "box": [49, 468, 1157, 1109]}]},
   {"role": "coach", "name": "you", "route": null, "cards": [{"name": "you-card", "box": [49, 640, 1157, 1128]}]},
   {"role": "coach", "name": "page", "route": null, "cards": [{"name": "page", "box": [49, 1160, 1157, 2208], "snap": false}]},
-  {"role": "coach", "name": "today-more", "route": null, "screen": false, "cards": [{"name": "today-money", "box": [49, 438, 1157, 963]}]},
+  {"role": "coach", "name": "today-more", "route": null, "screen": false, "cards": [{"name": "today-money", "box": [49, 495, 1157, 1020]}]},
   {"role": "coach", "name": "session", "route": null, "cards": []},
   {"role": "coach", "name": "session-roll", "route": null, "screen": false, "cards": [{"name": "roll", "box": [49, 656, 1157, 1786]}]},
   {"role": "coach", "name": "session-new", "route": "/create-session", "cards": []},
