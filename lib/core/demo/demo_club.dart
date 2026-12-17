@@ -1,7 +1,10 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' as drift;
+
 import '../database/database.dart' as db;
 import '../database/demo_seed.dart' show demoJoinedAt;
+import 'demo_coaching.dart' show DemoCoachingService;
 import '../models/competition.dart';
 import '../models/notification_model.dart';
 import '../services/leaderboard_service.dart';
@@ -513,7 +516,8 @@ class DemoClub {
   /// their own rate and specialities; caddies only have a level and whether
   /// they've signed in at the club today.
   static final List<db.Provider> pros = [
-    _pro('demo-pro-amani', 'coach', 'Amani Odhiambo', 9, ['Swing', 'Short game'], 3500, 4.9, 38, true, name),
+    // The demo coach, as the coach build shows them: one source for both.
+    DemoCoachingService.provider('demo-pro-amani').copyWith(role: 'COACH', whatsapp: const drift.Value('+254 700 000 000')),
     _pro('demo-pro-ruth', 'coach', 'Ruth Mutua', 5, ['Juniors', 'Beginners'], 2500, 4.8, 21, false, name),
     _pro('demo-pro-peter', 'caddie', 'Peter Ochieng', 10, const [], null, 5, 0, true, name),
     _pro('demo-pro-david', 'caddie', 'David Kiplagat', 10, const [], null, 5, 0, true, name),
@@ -542,9 +546,9 @@ class DemoClub {
         isAvailable: role == 'caddie' ? present : true,
         profileComplete: true,
         certificatesJson: '[]',
-        coachingLocation: role == 'coach' ? (id == 'demo-pro-amani' ? 'Driving range, $club' : club) : null,
+        coachingLocation: role == 'coach' ? club : null,
         bio: role == 'coach'
-            ? (id == 'demo-pro-amani' ? 'I teach juniors, beginners and single-figure golfers. Every lesson comes with a swing video and notes in the app.' : null)
+            ? null
             : 'Caddies at $club carry your bag, clean your clubs, read greens and keep you on pace. Book through the caddie master or call your caddie.',
         personalityType: switch (id) { 'demo-pro-peter' => 'Strategic', 'demo-pro-david' => 'Quiet & Focused', 'demo-pro-joseph' => 'Talkative & Fun', _ => null },
         hasCertification: role == 'coach' && exp >= 9,
