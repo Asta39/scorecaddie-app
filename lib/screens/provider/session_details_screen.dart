@@ -393,7 +393,7 @@ class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
           note: live ? 'Tap to mark' : '${DateFormat('EEE d MMM').format(o.date)} · ${present.length} of ${players.length}',
         ),
         const SizedBox(height: 10),
-        CoachRows([for (var i = 0; i < players.length; i++) _rollRow(s, o, players[i], present, last: i == players.length - 1)]),
+        CoachRows([for (var i = 0; i < players.length; i++) _rollRow(s, o, players[i], present, live: live, last: i == players.length - 1)]),
         if (!live && changed) ...[
           const SizedBox(height: 12),
           FoPress(
@@ -419,7 +419,7 @@ class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
     );
   }
 
-  Widget _rollRow(CoachingSession s, SessionOccurrence o, SessionEnrollment e, Set<String> present, {required bool last}) {
+  Widget _rollRow(CoachingSession s, SessionOccurrence o, SessionEnrollment e, Set<String> present, {required bool live, required bool last}) {
     final here = present.contains(e.playerId);
     final owes = e.paymentStatus != 'fully_paid';
     return Semantics(
@@ -427,7 +427,7 @@ class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
       child: CoachPersonRow(
         name: e.playerName ?? 'Student',
         url: e.playerAvatar,
-        subtitle: here ? 'Here' : 'Not here yet',
+        subtitle: rollSubtitle(here: here, live: live),
         last: last,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -554,6 +554,10 @@ class _SessionDetailsScreenState extends ConsumerState<SessionDetailsScreen> {
     );
   }
 }
+
+/// A player's line on the roll. While the session runs a missing player may
+/// still turn up; once it's over they simply weren't there.
+String rollSubtitle({required bool here, required bool live}) => here ? 'Here' : (live ? 'Not here yet' : 'Not here');
 
 String _hm(String? t) => t == null || t.length < 5 ? '' : t.substring(0, 5);
 
