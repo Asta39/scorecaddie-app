@@ -17,4 +17,13 @@ void main() {
     expect(s.rating, 4.9);
     expect(s.count, 38);
   });
+
+  test('a pro with no reviews has no rating, not the stored 5.0 placeholder', () {
+    // User.rating defaults to 5.0; a new coach with no reviews has earned nothing.
+    for (final stored in [0, null]) {
+      final s = ratingSummary(const [], storedRating: 5.0, storedCount: stored);
+      expect(s.rating, 0, reason: 'storedCount $stored');
+      expect(s.count, 0, reason: 'storedCount $stored');
+    }
+  });
 }

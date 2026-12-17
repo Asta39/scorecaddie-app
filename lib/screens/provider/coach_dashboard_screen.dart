@@ -105,7 +105,12 @@ class _CoachDashboardScreenState extends ConsumerState<CoachDashboardScreen> {
     ]..sort((a, b) => a.$2.compareTo(b.$2));
     final available = (profile?.providerStatus ?? 'OFFLINE') == 'AVAILABLE';
     final reviews = profile?.uid == null ? null : ref.watch(providerReviewsProvider(profile!.uid!)).valueOrNull;
-    final rating = ratingSummary(reviews ?? const [], storedRating: ((live?['rating'] ?? stats?['rating'] ?? 0) as num).toDouble()).rating;
+    // No reviews, no rating: the stored 5.0 is a placeholder until players rate them.
+    final rating = ratingSummary(
+      reviews ?? const [],
+      storedRating: ((live?['rating'] ?? stats?['rating'] ?? 0) as num).toDouble(),
+      storedCount: (live?['totalReviews'] as num?)?.toInt(),
+    ).rating;
     final views = ((live?['views'] ?? stats?['views'] ?? 0) as num).toInt();
     final joined30 = newStudentsSince(students, now.subtract(const Duration(days: 30)));
     final studentCount = (stats?['students'] as num?)?.toInt() ?? {for (final e in students) e['player_id']}.length;
