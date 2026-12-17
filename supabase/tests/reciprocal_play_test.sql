@@ -263,7 +263,20 @@ begin
   p := request_reciprocal_pass(t_club('Muthaiga Golf Club'), '2026-12-22', 18);
   perform t_ok(p.status = 'requested', 'request: second Muthaiga request');
 
-  perform t_ok(jsonb_array_length(my_reciprocal_passes()) = 4, 'my passes: four passes');
+  -- Cancelling frees a visit: Wanjiru cancels Monday's Sigona pass and books the Tuesday instead.
+  p := (select x from reciprocal_passes x where x.play_date = '2026-12-21' and x.host_club_id = t_club('Sigona Golf Club'));
+  p := cancel_reciprocal_pass(p.id);
+  perform t_ok(p.status = 'revoked', 'cancel: the player cancels their own pass');
+  perform t_ok(t_err(format('select cancel_reciprocal_pass(%L)', p.id)) = 'not_cancellable', 'cancel: only once');
+  e := reciprocal_eligibility(t_club('Sigona Golf Club'), '2026-12-22', 18);
+  perform t_ok((e->>'eligible')::boolean and (e->>'visits_used')::int = 1, 'cancel: the visit is free again');
+  p := request_reciprocal_pass(t_club('Sigona Golf Club'), '2026-12-21', 9);
+  perform t_ok(p.status = 'approved', 'cancel: Monday rebooked');
+  perform t_as('mwangi');
+  perform t_ok(t_err(format('select cancel_reciprocal_pass(%L)', p.id)) = 'not_allowed', 'cancel: not someone else''s pass');
+  perform t_as('wanjiru');
+
+  perform t_ok(jsonb_array_length(my_reciprocal_passes()) = 5, 'my passes: five passes, one cancelled');
   perform t_ok((my_reciprocal_passes()->0->>'qr_payload') like 'scorecaddie://pass/%'
                and my_reciprocal_passes()->0->>'host_club_name' is not null, 'my passes: QR payload and host name');
 
@@ -308,7 +321,7 @@ do $$
 declare today_pass public.reciprocal_passes; monday_pass public.reciprocal_passes; v jsonb; visit public.reciprocal_visits;
 begin
   select * into today_pass from reciprocal_passes where play_date = '2026-12-18';
-  select * into monday_pass from reciprocal_passes where play_date = '2026-12-21' and host_club_id = t_club('Sigona Golf Club');
+  select * into monday_pass from reciprocal_passes where play_date = '2026-12-21' and host_club_id = t_club('Sigona Golf Club') and status = 'approved';
 
   perform t_as('sigona_admin');
   v := preview_reciprocal_pass('scorecaddie://pass/' || today_pass.token);
@@ -378,7 +391,7 @@ end $$;
 do $$
 begin
   perform t_as('wanjiru');
-  perform t_ok((select count(*) from reciprocal_passes) = 4, 'rls: a player reads only their own passes');
+  perform t_ok((select count(*) from reciprocal_passes) = 5, 'rls: a player reads only their own passes');
   perform t_ok((select count(*) from reciprocal_visits) = 2, 'rls: a player reads only their own visits');
   perform t_ok((select count(*) from reciprocal_agreements) = 2, 'rls: players read active agreements only');
   perform t_ok((select count(*) from reciprocal_terms) = 4, 'rls: players read the terms of active agreements');
@@ -392,12 +405,12 @@ begin
   perform t_ok((select count(*) from reciprocal_passes) = 1, 'rls: another player reads one pass');
 
   perform t_as('sigona_admin');
-  perform t_ok((select count(*) from reciprocal_passes) = 3, 'rls: Sigona admin reads passes where Sigona is a party');
+  perform t_ok((select count(*) from reciprocal_passes) = 4, 'rls: Sigona admin reads passes where Sigona is a party');
   perform t_as('limuru_admin');
   perform t_ok((select count(*) from reciprocal_passes) = 0, 'rls: Limuru admin reads none');
   perform t_ok((select count(*) from reciprocal_agreements) = 3, 'rls: Limuru admin reads active agreements and its own proposal');
   perform t_as('karen_admin');
-  perform t_ok((select count(*) from reciprocal_passes) = 5, 'rls: Karen admin reads all five');
+  perform t_ok((select count(*) from reciprocal_passes) = 6, 'rls: Karen admin reads all six');
 end $$;
 
 reset role;
@@ -468,7 +481,7 @@ begin
     (select id from reciprocal_agreements where club_a = least(t_club('Karen Country Club'), t_club('Sigona Golf Club'))
        and club_b = greatest(t_club('Karen Country Club'), t_club('Sigona Golf Club'))), 'ended');
   perform t_ok(a.status = 'ended' and a.ends_on = '2026-12-18', 'status: Sigona ends it today');
-  select * into p from reciprocal_passes where play_date = '2026-12-21' and host_club_id = t_club('Sigona Golf Club');
+  select * into p from reciprocal_passes where play_date = '2026-12-21' and host_club_id = t_club('Sigona Golf Club') order by created_at desc limit 1;
   perform t_ok(p.status = 'revoked', 'status: future passes are revoked');
   perform t_ok(preview_reciprocal_pass(p.code)->>'problem' = 'revoked', 'preview: revoked');
 end $$;

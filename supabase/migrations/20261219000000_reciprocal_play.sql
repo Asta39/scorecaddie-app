@@ -567,6 +567,32 @@ as $$
   where p.player_id = auth.uid()::text;
 $$;
 
+-- The player cancels a pass they no longer need (or the booking it came
+-- with). Cancelled passes don't count against the cap.
+create or replace function public.cancel_reciprocal_pass(p_pass uuid)
+returns public.reciprocal_passes
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_pass public.reciprocal_passes;
+begin
+  select * into v_pass from public.reciprocal_passes where id = p_pass for update;
+  if v_pass.id is null or v_pass.player_id is distinct from auth.uid()::text then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  if v_pass.status not in ('requested', 'approved') then
+    raise exception 'not_cancellable';
+  end if;
+
+  update public.reciprocal_passes
+  set status = 'revoked', decided_by = auth.uid()::text, decided_at = now()
+  where id = p_pass returning * into v_pass;
+  return v_pass;
+end;
+$$;
+
 -- ── Home club admin (portal) ────────────────────────────────────────────────
 
 create or replace function public.decide_reciprocal_pass(p_pass uuid, p_approve boolean)
@@ -1144,6 +1170,7 @@ revoke execute on function
   public.reciprocal_eligibility(uuid, date, int),
   public.request_reciprocal_pass(uuid, date, int, uuid),
   public.my_reciprocal_passes(),
+  public.cancel_reciprocal_pass(uuid),
   public.decide_reciprocal_pass(uuid, boolean),
   public.set_reciprocal_home_approval(uuid, text),
   public.propose_reciprocal_agreement(uuid),
@@ -1162,6 +1189,7 @@ grant execute on function
   public.reciprocal_eligibility(uuid, date, int),
   public.request_reciprocal_pass(uuid, date, int, uuid),
   public.my_reciprocal_passes(),
+  public.cancel_reciprocal_pass(uuid),
   public.decide_reciprocal_pass(uuid, boolean),
   public.set_reciprocal_home_approval(uuid, text),
   public.propose_reciprocal_agreement(uuid),
