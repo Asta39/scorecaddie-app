@@ -9,6 +9,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/database/database.dart' hide Provider;
 import '../../core/services/highlight_card_service.dart';
 import '../../core/utils/handicap_trend.dart';
+import '../../core/utils/handicap_trend.dart' as trend_util show lastMonthLabel;
 import '../../core/utils/whs_engine.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/folio/fo_share_card.dart';
@@ -42,8 +43,8 @@ class _Trend {
   _Trend.of(List<IndexPoint> history, DateTime now)
       : year = indexByMonth(history, now),
         yearLine = yearChangeLine(history, now),
-        lastMonthStart = indexGoingInto(history, DateTime(now.year, now.month - 1)),
-        lastMonthLabel = DateFormat('MMM').format(DateTime(now.year, now.month - 1)),
+        lastMonthStart = lastMonthBaseline(history, now),
+        lastMonthLabel = trend_util.lastMonthLabel(now),
         lowestYet = isLowestYet(history);
 
   /// Month-end indexes this year, for the chart.

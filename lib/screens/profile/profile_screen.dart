@@ -14,6 +14,7 @@ import '../../core/theme/app_theme.dart';
 import '../../providers/app_providers.dart';
 import '../../core/utils/url_helper.dart';
 import '../../core/models/analytics_models.dart';
+import '../../core/utils/handicap_trend.dart' show lastMonthLabel;
 import '../../core/database/database.dart';
 import '../../core/database/database.dart' as db;
 import '../../core/models/achievement_model.dart';
@@ -758,10 +759,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     // ── numbers ──
     final last = hs?.lastIndex;
     final delta = index != null && last != null ? index - last : null;
-    final monthAgo = now.subtract(const Duration(days: 30));
     final hcNote = delta == null || delta.abs() < 0.05
         ? (index == null ? 'After 3 rounds' : 'WHS index')
-        : '${delta < 0 ? '▼' : '▲'} ${delta.abs().toStringAsFixed(1)} since ${DateFormat('MMM').format(monthAgo)}';
+        : '${delta < 0 ? '▼' : '▲'} ${delta.abs().toStringAsFixed(1)} since ${lastMonthLabel(now)}';
     final streakNote = switch (streak?.status) {
       StreakStatus.safe => 'Played this week',
       StreakStatus.active || StreakStatus.atRisk => 'Play by Sunday',

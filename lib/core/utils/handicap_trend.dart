@@ -18,6 +18,13 @@ double? indexGoingInto(List<IndexPoint> history, DateTime month) {
   return null;
 }
 
+/// The baseline for every "since (last month)": the index going into last
+/// month. You's note and the handicap record's pill both use it.
+double? lastMonthBaseline(List<IndexPoint> history, DateTime now) => indexGoingInto(history, DateTime(now.year, now.month - 1));
+
+/// Last month's short name, "Nov", for those notes.
+String lastMonthLabel(DateTime now) => DateFormat('MMM').format(DateTime(now.year, now.month - 1));
+
 /// The index at the end of each month of [now]'s year: (month 1–12, index).
 /// Months before the first index are left out.
 List<(int, double)> indexByMonth(List<IndexPoint> history, DateTime now) {

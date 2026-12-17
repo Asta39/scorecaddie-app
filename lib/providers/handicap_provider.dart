@@ -11,7 +11,7 @@ class HandicapStatus {
   final double? currentIndex;
   final double? lowIndex;
   final List<int> bestRoundIds; // Local DB IDs of the rounds used in the best 8
-  final double? lastIndex; // Index from 30 days ago for trend
+  final double? lastIndex; // The index going into last month, for the trend
   final int roundsNeededForUpdate;
   
   // New fields for calculation breakdown
@@ -99,9 +99,9 @@ final handicapProvider = StreamProvider<HandicapStatus>((ref) {
     final numToUse = _getDifferentialsToUse(validLast20.length);
     final bestIds = sorted.take(numToUse).map((r) => r.id).toList().cast<int>();
 
-    // 5. Trend: the index as it was 30 days ago, from the same replay.
-    final thirtyDaysAgo = DateTime.now().subtract(const Duration(days: 30));
-    final oldHI = history.where((p) => p.at.isBefore(thirtyDaysAgo)).lastOrNull?.index;
+    // 5. Trend: the index going into last month, from the same replay, so
+    // You's "since <month>" agrees with the handicap record's.
+    final oldHI = lastMonthBaseline(history, DateTime.now());
 
     // 6. Calculate breakdown stats
     final bestRoundsForSum = validLast20.where((r) => bestIds.contains(r.id)).toList();
