@@ -306,6 +306,14 @@ final advancedStatsProvider = FutureProvider<AdvancedStats>((ref) async {
   );
 });
 
+/// A club's average carry, in yards, from its range balls; 0 with none.
+/// Misses and balls without a distance are left out, as in the yardage book:
+/// a topped ball says nothing about how far the club goes.
+double averageCarry(Iterable<(String?, double?)> balls) {
+  final carries = [for (final (quality, distance) in balls) if (quality != 'MISS' && (distance ?? 0) > 0) distance!];
+  return carries.isEmpty ? 0 : carries.reduce((a, b) => a + b) / carries.length;
+}
+
 final practiceAnalyticsProvider = FutureProvider<PracticeStats>((ref) async {
   final database = ref.watch(databaseProvider);
   final user = ref.watch(authStateProvider).valueOrNull;
@@ -368,7 +376,7 @@ final practiceAnalyticsProvider = FutureProvider<PracticeStats>((ref) async {
       }
     }
     final accuracy = shots.isNotEmpty ? (accuracySum / shots.length) * 100 : 0.0;
-    final avgDist = shots.isNotEmpty ? shots.fold(0.0, (sum, s) => sum + (s.distance ?? 0)) / shots.length : 0.0;
+    final avgDist = averageCarry(shots.map((s) => (s.quality, s.distance)));
     final struck = shots.where((s) => s.quality == 'GREAT' || s.quality == 'GOOD').length;
 
     clubBreakdown.add(ClubPracticeStat(
