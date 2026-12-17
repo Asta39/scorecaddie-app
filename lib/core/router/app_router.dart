@@ -33,6 +33,7 @@ import '../../screens/profile/memberships_screen.dart';
 import '../../screens/profile/edit_profile_screen.dart';
 import '../../screens/profile/profile_photo_screen.dart';
 import '../../screens/rounds/tee_times_screen.dart';
+import '../../screens/rounds/reciprocal_pass_screen.dart';
 import '../../screens/social/friends_screen.dart';
 import '../../screens/restaurant/restaurant_screen.dart';
 import '../../screens/practice/custom_drill_builder_screen.dart';
@@ -232,7 +233,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/book-tee-time',
-        builder: (context, state) => const CasualBookingScreen(),
+        builder: (context, state) => CasualBookingScreen(courseName: state.extra is Map ? (state.extra as Map)['courseName'] as String? : null),
       ),
       GoRoute(
         path: '/restaurant',
@@ -425,6 +426,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/tee-times',
         builder: (context, state) => const TeeTimesScreen(),
+      ),
+      GoRoute(
+        path: '/reciprocal/pass/:id',
+        builder: (context, state) => ReciprocalPassScreen(passId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/profile/friends',
