@@ -68,11 +68,12 @@ Checked read-only on 2026-12-18 with `supabase/checks/club_id_forms.sql`, run by
 
 ## Applied
 
-On 2026-12-18, with Ian's approval, the portal session applied `supabase/apply/20261218_notices_then_reciprocal_play.sql` to production over MCP, after a clean rolled-back trial. That file is the club_id migration (as of e3cf177), then `20261219000000_reciprocal_play.sql` (as of 95353f9), in one transaction. Checked live afterwards:
+On 2026-12-18, with Ian's approval, the portal session applied the club_id migration (as of e3cf177), then `20261219000000_reciprocal_play.sql` (as of 95353f9), to production over MCP in one transaction, after a clean rolled-back trial. Without comments and blank lines, that is the same SQL as `supabase/apply/20261218_notices_then_reciprocal_play.sql`. Checked live afterwards with `supabase/checks/club_id_forms.sql`:
 - `admin_notifications` has the uuid check and the clubs trigger, and no `"Course"` key;
 - `get_user_home_club()` no longer reads `"Course"`;
 - the 5 `reciprocal_*` tables, 29 functions, 3 booking columns and the `reciprocal-expire-passes` cron job (`15 21 * * *`) exist;
 - competitions (6) and memberships (8) are unchanged.
+- no reader reads `"Course"` any more, and scoring wasn't flagged as looking the holes up by `club_id`, so production's own `calculate_competition_score` was left as it was.
 
 `schema_migrations` there records `20261219000000` but not `20261218235900`, because it ran as a draft. The file is safe to run again. Either insert its row by hand, or let it run once more.
 

@@ -7,6 +7,7 @@
 --   2. supabase/migrations/20261219000000_reciprocal_play.sql
 -- Skip 20261219000100: production's memberships already reference clubs.
 -- Afterwards, re-run supabase/checks/club_id_forms.sql to confirm.
+-- Applied 2026-12-18 by the portal session as the two files directly (same SQL).
 
 begin;
 
