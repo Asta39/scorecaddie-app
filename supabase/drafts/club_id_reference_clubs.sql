@@ -1,30 +1,35 @@
--- DRAFT. NOT A MIGRATION YET. UNVERIFIED AGAINST PRODUCTION.
+-- DRAFT. NOT A MIGRATION YET.
 --
 -- Moves every club_id that the app migrations declared as "Course"(id) onto
 -- clubs(id), which is what the club portal writes and what club_admins,
 -- reciprocal play and the security_hardening policies compare against.
 --
--- Before it becomes a migration:
---   1. Run supabase/checks/club_id_forms.sql against production.
---   2. Every "values" row must read "0 Course ids ..., 0 other". Rows that
---      hold a Course id can be repointed with the query at the end of this
---      file, once someone has looked at them.
---   3. 20261219000000_reciprocal_play.sql and
---      20261219000100_memberships_reference_clubs.sql go first.
---   4. Move this file to supabase/migrations/ with a timestamp after
---      20261219000100, and ship the app change that drops the
---      Course:club_id(...) embeds in the same release (a PostgREST embed needs
---      the foreign key this file removes).
+-- Production, checked read-only on 2026-12-18 (docs/club-id-reconcile.md):
+-- competitions, club_posts and player_club_memberships are already uuid with
+-- a foreign key to clubs, and every row holds a clubs id. admin_notifications
+-- is text with a foreign key to "Course" and has no rows. Of the readers,
+-- only get_user_home_club() still reads "Course". So there this file:
+--   - repoints admin_notifications at clubs (it must go in with or before
+--     20261219000000_reciprocal_play.sql, or club notices land under the
+--     course id, which the admins' policy never shows);
+--   - replaces get_user_home_club();
+--   - leaves everything else alone: each other reader is replaced only where
+--     its live definition still reads "Course", and tables that already
+--     reference clubs are left as they are.
+--
+-- Elsewhere (a database built from this repo), re-run
+-- supabase/checks/club_id_forms.sql first; rows holding Course ids stop it.
 -- See docs/club-id-reconcile.md.
 --
 -- Works whether a table's club_id is text (as the repo creates it) or uuid
--- (as the portal creates club_posts, and as production's policies imply for
--- competitions and club_posts):
+-- (as production has competitions, club_posts and memberships):
 --   text: drops the "Course" foreign key, adds a uuid check and a trigger that
 --         requires a clubs row, and deletes the rows when their club is
---         deleted (the old reference cascaded).
+--         deleted (the old reference cascaded). The column stays text, since
+--         the admins' policies compare it with club_admins.club_id::text.
 --   uuid: drops a "Course" key if any, and adds a clubs foreign key with
 --         on delete cascade if it has none.
+--   missing: skipped.
 
 -- ── 1. Stop on rows that are not clubs ids ──────────────────────────────────
 do $$
@@ -33,6 +38,9 @@ declare
   bad boolean;
 begin
   foreach t in array array['competitions', 'club_posts', 'admin_notifications'] loop
+    if to_regclass(format('public.%I', t)) is null then
+      continue;
+    end if;
     execute format(
       'select exists (select 1 from public.%I x
          where x.club_id::text !~ ''^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$''
@@ -71,6 +79,9 @@ declare
   r record;
 begin
   foreach t in array array['competitions', 'club_posts', 'admin_notifications'] loop
+    if to_regclass(format('public.%I', t)) is null then
+      continue;
+    end if;
     for r in
       select k.conname from pg_constraint k
       where k.conrelid = format('public.%I', t)::regclass
@@ -130,9 +141,13 @@ drop trigger if exists clubs_delete_club_rows on public.clubs;
 create trigger clubs_delete_club_rows
   after delete on public.clubs
   for each row execute function public.clubs_delete_club_rows();
-
 -- ── 3. Readers that looked club_id up in "Course" ───────────────────────────
--- The home club view and helper name the club from clubs, not "Course".
+-- Only where the view still joins "Course" (production's already does not).
+do $ddl$
+begin
+  if to_regclass('public.player_home_club') is null
+     or pg_get_viewdef(to_regclass('public.player_home_club')) ~ '"Course"' then
+    execute $f$
 create or replace view public.player_home_club
 with (security_invoker = true) as
 select
@@ -147,6 +162,10 @@ left join public.player_club_memberships pcm
   and pcm.is_home_club = true
   and pcm.status = 'active'
 left join public.clubs c on c.id::text = pcm.club_id::text;
+$f$;
+  end if;
+end
+$ddl$;
 
 create or replace function public.get_user_home_club(p_user_id text)
 returns text
@@ -191,6 +210,12 @@ $$;
 revoke execute on function public.caller_admins_club(text) from public, anon;
 grant execute on function public.caller_admins_club(text) to authenticated;
 
+-- Only where the lock still checks "Course".
+do $ddl$
+begin
+  if to_regprocedure('public.check_tee_time_lock()') is not null
+     and pg_get_functiondef(to_regprocedure('public.check_tee_time_lock()')) ~ '"Course"' then
+    execute $f$
 create or replace function public.check_tee_time_lock()
 returns trigger
 language plpgsql
@@ -225,7 +250,17 @@ begin
   return new;
 end;
 $$;
+$f$;
+  end if;
+end
+$ddl$;
 
+-- Only where the lock still checks "Course".
+do $ddl$
+begin
+  if to_regprocedure('public.check_tee_time_lock_insert_delete()') is not null
+     and pg_get_functiondef(to_regprocedure('public.check_tee_time_lock_insert_delete()')) ~ '"Course"' then
+    execute $f$
 create or replace function public.check_tee_time_lock_insert_delete()
 returns trigger
 language plpgsql
@@ -269,9 +304,21 @@ begin
   return new;
 end;
 $$;
+$f$;
+  end if;
+end
+$ddl$;
+
 
 -- Competition scoring looked the holes up with club_id as the Course id.
 -- Unchanged from 20260620180000 apart from the lookup after the first select.
+-- Only where scoring is missing or still looks the holes up by club_id itself.
+do $ddl$
+begin
+  if to_regprocedure('public.calculate_competition_score(uuid, uuid, text, jsonb)') is null
+     or (pg_get_functiondef(to_regprocedure('public.calculate_competition_score(uuid, uuid, text, jsonb)')) ~ '"courseId" = v_club_id'
+         and pg_get_functiondef(to_regprocedure('public.calculate_competition_score(uuid, uuid, text, jsonb)')) !~ 'course_id') then
+    execute $f$
 CREATE OR REPLACE FUNCTION public.calculate_competition_score(
   p_competition_id UUID,
   p_entry_id UUID,
@@ -387,6 +434,10 @@ BEGIN
   RETURN v_result;
 END;
 $$ LANGUAGE plpgsql SET search_path = public;
+$f$;
+  end if;
+end
+$ddl$;
 
 -- ── Repointing Course ids (run by hand, only after reviewing the check) ────
 -- For a table whose check shows "Course ids that map to one club", this

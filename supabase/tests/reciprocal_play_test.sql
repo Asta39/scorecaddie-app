@@ -513,10 +513,15 @@ begin
 end $$;
 reset role;
 
--- Only where admin_notifications.club_id is text can it reference "Course".
-select (data_type = 'text') as notices_text from information_schema.columns
-where table_schema = 'public' and table_name = 'admin_notifications' and column_name = 'club_id' \gset
-\if :notices_text
+-- Only where admin_notifications.club_id is text, and not yet held to clubs
+-- ids by the club_id draft, can it reference "Course".
+select (c.data_type = 'text'
+        and not exists (select 1 from pg_trigger
+                        where tgrelid = 'public.admin_notifications'::regclass
+                          and tgname = 'club_id_names_club')) as notices_course
+from information_schema.columns c
+where c.table_schema = 'public' and c.table_name = 'admin_notifications' and c.column_name = 'club_id' \gset
+\if :notices_course
 -- If production's admin_notifications.club_id still references "Course"(id),
 -- club notices fall back to the course id, and nothing ever fails a pass.
 alter table public.admin_notifications

@@ -99,8 +99,20 @@ delete from public.admin_notifications where club_id::text !~ '^[0-9a-f-]{36}$';
 \endif
 
 -- ── 2. It applies, and again ────────────────────────────────────────────────
-select t_ok(t_err(:'draft') is null, 'club_id draft: applies');
-select t_ok(t_err(:'draft') is null, 'club_id draft: applies a second time');
+select t_ok(e is null, 'club_id draft: applies' || coalesce(': ' || e, '')) from (select t_err(:'draft') as e) x;
+select t_ok(e is null, 'club_id draft: applies a second time' || coalesce(': ' || e, '')) from (select t_err(:'draft') as e) x;
+
+-- A reader that no longer reads "Course" is left as it is (production's
+-- player_home_club, for one, differs from the repo's).
+create or replace view public.player_home_club with (security_invoker = true) as
+select u.id as player_id, u.name as full_name, u."handicapIndex" as handicap_index,
+       pcm.club_id as home_club_id, c.name || '' as home_club_name
+from public."User" u
+left join public.player_club_memberships pcm on pcm.player_id = u.id and pcm.is_home_club and pcm.status = 'active'
+left join public.clubs c on c.id::text = pcm.club_id::text;
+select t_err(:'draft');
+select t_ok(pg_get_viewdef('public.player_home_club'::regclass) ~ $$\|\| ''$$,
+            'club_id draft: leaves a home club view that already reads clubs alone');
 
 select t_ok(not exists (
   select 1 from pg_constraint

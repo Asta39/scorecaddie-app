@@ -1,8 +1,8 @@
 -- Which form does each club_id hold in production? READ ONLY: it changes nothing.
 --
--- Run it in the Supabase SQL editor (paste both queries, run each one on its
--- own, since the editor shows only the last result) or with psql against the
--- production database. It reads the four tables whose club_id the app
+-- Two plain select queries, no transaction, so it also runs in a read-only
+-- session. Run each on its own in the Supabase SQL editor (it shows only the
+-- last result), or both with psql. It reads the four tables whose club_id the app
 -- migrations declare as "Course"(id) and the portal writes as clubs(id).
 --
 -- How to read query 1:
@@ -15,15 +15,15 @@
 --             supabase/drafts/club_id_reference_clubs.sql.
 --   sample    up to five values that are not clubs ids, with the club each
 --             would map to.
---   function  whether the function or view still reads "Course" by club_id.
+--   function  whether the function or view still reads "Course", or (for
+--             scoring) looks the holes up by club_id without going through
+--             clubs.course_id.
 --   policy    the row-level policies on the four tables (their comparisons
 --             show what type each side has).
--- Query 2 lists which of the related app migrations production has recorded.
--- Migrations applied by hand in the dashboard or over MCP are not recorded,
--- so a missing row there does not prove a migration was skipped.
-
-begin;
-set transaction read only;
+-- Query 2 lists which of the related app migrations production has recorded,
+-- matched by name: production records some under a different timestamp
+-- (security_hardening is 20260921153418 there). Migrations applied by hand
+-- in the dashboard are not recorded, so a missing row proves nothing.
 
 -- Query 1
 with ids as (
@@ -71,7 +71,10 @@ report as (
 
   union all
   select 4, 'function', p.oid::regprocedure::text,
-         case when pg_get_functiondef(p.oid) ~ '"Course"' then 'reads "Course"' else 'does not read "Course"' end
+         case when pg_get_functiondef(p.oid) ~ '"Course"' then 'reads "Course"'
+              when pg_get_functiondef(p.oid) ~ '"courseId" = v_club_id'
+                   and pg_get_functiondef(p.oid) !~ 'course_id' then 'looks up "CourseHole" by club_id'
+              else 'does not read "Course"' end
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
     and p.proname in ('get_user_home_club', 'check_tee_time_lock', 'check_tee_time_lock_insert_delete',
@@ -94,18 +97,12 @@ report as (
 select section, item, detail from report order by ord, item;
 
 -- Query 2 (if supabase_migrations does not exist, the CLI never applied anything; skip it)
-select e.version, e.name, (m.version is not null) as recorded
+select e.name, string_agg(m.version, ', ' order by m.version) as recorded_as
 from (values
-  ('20260614000000', 'player_club_memberships'),
-  ('20260615000000', 'formal_competitions'),
-  ('20260628150000', 'club_posts'),
-  ('20260629150000', 'notification_webhooks'),
-  ('20260921100000', 'security_hardening'),
-  ('20261216100000', 'club_post_reactions'),
-  ('20261219000000', 'reciprocal_play'),
-  ('20261219000100', 'memberships_reference_clubs')
-) as e(version, name)
-left join supabase_migrations.schema_migrations m on m.version = e.version
-order by e.version;
-
-rollback;
+  ('player_club_memberships'), ('formal_competitions'), ('club_posts'),
+  ('notification_webhooks'), ('security_hardening'), ('club_post_reactions'),
+  ('reciprocal_play'), ('memberships_reference_clubs'), ('club_id_reference_clubs')
+) as e(name)
+left join supabase_migrations.schema_migrations m on m.name ilike '%' || e.name || '%'
+group by e.name
+order by min(m.version) nulls last, e.name;

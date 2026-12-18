@@ -1,10 +1,10 @@
 # club_id: Course id or clubs uuid
 
-Four tables carry a `club_id`: `player_club_memberships`, `competitions`, `club_posts` and `admin_notifications`. The app's migrations declare each one as `text references "Course"(id)`. The club portal, `club_admins` and every policy written since July 2026 key them on `clubs.id`, a uuid. Neither side has been checked against production. The evidence below says production already holds clubs uuids in at least two of the tables.
+Four tables carry a `club_id`: `player_club_memberships`, `competitions`, `club_posts` and `admin_notifications`. The app's migrations declare each one as `text references "Course"(id)`. The club portal, `club_admins` and every policy written since July 2026 key them on `clubs.id`, a uuid. Production follows the portal for three of the four tables (see below).
 
 The app itself already writes clubs uuids. A handful of reads still treat `club_id` as a Course id, and they go wrong for any row that holds a clubs uuid.
 
-Nothing here has been applied anywhere. Start with `supabase/checks/club_id_forms.sql`, which is read-only.
+Nothing here has been applied to production.
 
 ## Who writes which form
 
@@ -40,30 +40,36 @@ These expect a Course id, and go wrong when the row holds a clubs uuid:
 | `calculate_competition_score()` | looks up `CourseHole` by `club_id`, finds nothing, falls back to stroke index = hole number | Draft |
 | `check_tee_time_lock()`, `check_tee_time_lock_insert_delete()` | lets a club through the lock only if the caller created the club's `"Course"` row, which never matches | Draft: the club's admins get through instead. Course creators no longer do |
 
-## What production probably has
+## What production has
 
-Unverified. Each point rests on a migration that compiled in production; `uuid = text` has no operator, so a policy or SQL function comparing the two fails when it's created.
+Checked read-only on 2026-12-18 with `supabase/checks/club_id_forms.sql`, run by the portal session for Ian:
 
-- **`club_posts.club_id` is uuid.** The portal's `20260720123752_fix_club_posts_rls.sql` says it was applied to production on 2026-07-20 over MCP. Its policies compare `ca.club_id = club_posts.club_id` with no cast. Its header also says the live table was created outside both repos.
-- **`competitions.club_id` is uuid**, if `20260921100000_security_hardening.sql` ran there. `can_write_competition_round` (language sql) joins `ca.club_id = c.club_id`.
-- **`admin_notifications.club_id` is text**, if that same migration ran. Its policies compare `club_id in (select ca.club_id::text …)`.
-- **`player_club_memberships.club_id` is uuid**, if `20261216100000_club_post_reactions.sql` ran: `can_see_club_post` compares `m.club_id = p.club_id` with `p` uuid. Otherwise it's unknown.
-
-One consequence: the repo can't build a database from scratch. `security_hardening` fails against the repo's own text `competitions.club_id`.
+- `competitions`, `club_posts` and `player_club_memberships`: uuid, with a foreign key to `clubs(id)`. Every row holds a clubs id (6, 1 and 8 rows).
+- `admin_notifications`: text, with a foreign key to `"Course"(id)` on delete cascade, and no rows. Its policies compare it with `club_admins.club_id::text`. So today a notice written with a clubs id is rejected, and one written with a Course id is never shown to an admin. With reciprocal play applied alone, club notices fall back to the course id and nobody sees them.
+- `get_user_home_club()` still joins `"Course"`, so it returns "No Home Club". `player_home_club`, `can_see_club_post` and `can_write_competition_round` don't read `"Course"`: production's versions differ from the repo's.
+- `calculate_competition_score()` doesn't read `"Course"`, but that run of the check couldn't tell whether it still looks up `"CourseHole"` by `club_id`. The check now reports that, and the draft replaces the function only if it does.
+- The tee-time lock functions weren't reported, so they may not exist there. The draft replaces them only where they exist and still read `"Course"`.
+- No `reciprocal_*` tables or functions. `20261219000000_reciprocal_play.sql` (as of 95353f9) applied cleanly inside a rolled-back transaction.
+- Production records 14 migrations, the latest `20260929074514` club_mascot. Some carry different timestamps from the repo: security_hardening is `20260921153418` there. The repo can't build a database from scratch either, because security_hardening fails against the repo's own text `competitions.club_id`. So `supabase db push` is not a safe way to apply any of this.
+- `20261219000100_memberships_reference_clubs.sql` isn't needed there, since memberships already reference clubs. It is harmless if applied.
 
 ## What this branch changes
 
 - **Reciprocal play works with either column type.** A second pass of the local test builds `player_club_memberships.club_id` and `admin_notifications.club_id` as uuid. It found that `preview_reciprocal_pass` would have failed there (`uuid = text`). Every comparison now casts both sides to text, and `20261219000100` drops any `"Course"` key by looking it up in the catalog instead of by name.
 - **`supabase/checks/club_id_forms.sql`**: the read-only check for production.
-- **`supabase/drafts/club_id_reference_clubs.sql`**: the draft migration. It's outside `migrations/` so nothing applies it by accident. It stops if any row isn't a clubs id. For a text column it drops the `"Course"` key and adds a uuid check, a clubs trigger and delete-with-club. For a uuid column it adds a clubs key only if there is none. It also fixes the five database readers above.
+- **`supabase/drafts/club_id_reference_clubs.sql`**: the draft migration. It's outside `migrations/` so nothing applies it by accident. On production it:
+  - repoints `admin_notifications` at clubs, keeping the column text because its policies compare text, with a uuid check, a clubs trigger and delete-with-club;
+  - replaces `get_user_home_club()`;
+  - leaves everything else alone.
+
+  Each other reader is replaced only where its live definition still reads `"Course"` (or, for scoring, looks the holes up by `club_id`). Tables that are missing, or already reference clubs, are skipped. It stops if any row isn't a clubs id.
 - **App**: the feed names a competition's club from the membership instead of the embed. Scoring and scanning resolve the course through `clubs.course_id` (`lib/core/clubs/club_course.dart`). Both work before and after the draft, so they can ship first.
-- **Local test** (`supabase/tests/run_reciprocal_play_test.sh`): runs the reciprocal tests and the draft's test against text tables and again against uuid tables. Each pass covers the guard, re-running, writes, deleting a club, the home club readers, scoring and the starting-sheet lock.
+- **Local test** (`supabase/tests/run_reciprocal_play_test.sh`): runs the reciprocal tests and the draft's test twice. First against the repo's text tables. Then against production's layout, applying the draft before reciprocal play and running the check read-only. Each pass covers the guard, re-running, writes, deleting a club, the home club readers, leaving an up-to-date reader alone, scoring and the starting-sheet lock.
 
 ## Order
 
-1. Run `supabase/checks/club_id_forms.sql` against production.
-2. If a table holds Course ids, look at them. The draft ends with a query that repoints ids mapping to exactly one club.
-3. Ship the app change. It also fixes the feed if `competitions` already references `clubs`.
-4. Apply `20261219000000_reciprocal_play.sql`, `20261219000100_memberships_reference_clubs.sql`, then the draft moved into `migrations/` with a later timestamp.
+1. Ship the app change. It works with either schema, and it fixes the club feed now: `competitions` references `clubs` in production, so the old `Course:club_id(name)` embed fails.
+2. Apply the draft to production, then `20261219000000_reciprocal_play.sql`, in that order or in one transaction. Apply them by hand (SQL editor or MCP), not with `supabase db push`. Skip `20261219000100`. The local test runs exactly this order against production's layout.
+3. Move the draft into `migrations/` under the timestamp it was applied with, so the repo records it.
 
 Not covered: the portal (read only here), and the app's `createCompetition`, which has no caller.
