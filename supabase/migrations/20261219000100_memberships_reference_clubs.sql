@@ -21,19 +21,32 @@ do $$
 begin
   if exists (
     select 1 from public.player_club_memberships m
-    where m.club_id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-       or not exists (select 1 from public.clubs c where c.id::text = m.club_id)
+    where m.club_id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       or not exists (select 1 from public.clubs c where c.id::text = m.club_id::text)
   ) then
     raise exception 'player_club_memberships has club_id values that are not clubs ids; fix them first (see the header query)';
   end if;
 end
 $$;
 
-alter table public.player_club_memberships
-  drop constraint if exists player_club_memberships_club_id_fkey;
+-- Drop any foreign key from club_id to "Course", whatever it is called. A key
+-- to clubs (if production has club_id as uuid) is left alone.
+do $$
+declare r record;
+begin
+  for r in
+    select c.conname from pg_constraint c
+    where c.conrelid = 'public.player_club_memberships'::regclass
+      and c.contype = 'f'
+      and c.confrelid = 'public."Course"'::regclass
+  loop
+    execute format('alter table public.player_club_memberships drop constraint %I', r.conname);
+  end loop;
+end
+$$;
 
--- club_id stays text so existing comparisons (club_id = <uuid>::text) keep
--- working; the uuid cast in the check makes Postgres reject non-uuid values.
+-- club_id keeps whatever type it has (text in the repo, perhaps uuid in
+-- production); the uuid cast in the check makes Postgres reject non-uuid text.
 alter table public.player_club_memberships
   drop constraint if exists player_club_memberships_club_id_is_uuid;
 alter table public.player_club_memberships
@@ -68,7 +81,7 @@ security definer
 set search_path = public
 as $$
 begin
-  delete from public.player_club_memberships where club_id = old.id::text;
+  delete from public.player_club_memberships where club_id::text = old.id::text;
   return old;
 end;
 $$;

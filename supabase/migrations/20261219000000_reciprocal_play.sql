@@ -8,8 +8,10 @@
 -- the club-admin portal. Change them there too.
 --
 -- Ids: users are text (public."User".id, compared with auth.uid()::text);
--- clubs are clubs.id uuid; player_club_memberships.club_id is text holding the
--- clubs uuid, so it is compared with <uuid>::text and never cast to uuid.
+-- clubs are clubs.id uuid; player_club_memberships.club_id holds the clubs
+-- uuid. The repo creates that column as text, but production may have it as
+-- uuid, so it is always compared as club_id::text = <uuid>::text, which works
+-- for both.
 --
 -- Every write goes through the security definer functions below. The tables
 -- have select policies only.
@@ -165,7 +167,7 @@ as $$
   select exists (
     select 1 from public.player_club_memberships m
     where m.player_id = p_player
-      and m.club_id = p_club::text
+      and m.club_id::text = p_club::text
       and m.status = 'active'
       and (m.renewal_date is null or m.renewal_date >= public.reciprocal_today())
   );
@@ -257,7 +259,7 @@ security definer
 set search_path = public
 as $$
   select c.id from public.player_club_memberships m
-  join public.clubs c on c.id::text = m.club_id
+  join public.clubs c on c.id::text = m.club_id::text
   where m.player_id = p_player
   order by m.is_home_club desc, (m.status = 'active') desc, m.created_at
   limit 1;
@@ -306,7 +308,7 @@ declare
 begin
   begin
     insert into public.admin_notifications (club_id, title, message, link)
-    values (p_club::text, p_title, p_message, p_link);
+    values (p_club, p_title, p_message, p_link);
     return;
   exception when foreign_key_violation then
     null;
@@ -424,7 +426,7 @@ begin
   -- agreement" can be told apart.
   select m.* into v_member
   from public.player_club_memberships m
-  join public.clubs c on c.id::text = m.club_id
+  join public.clubs c on c.id::text = m.club_id::text
   where m.player_id = v_player and c.id <> p_host_club
   order by ((public.reciprocal_agreement_between(c.id, p_host_club, v_on)).id is not null) desc,
            m.is_home_club desc, (m.status = 'active') desc, m.created_at
@@ -920,7 +922,7 @@ begin
 
   select u.name, u."avatarUrl" as photo into v_user from public."User" u where u.id = v_pass.player_id;
   select m.membership_type into v_type from public.player_club_memberships m
-  where m.player_id = v_pass.player_id and m.club_id = v_pass.home_club_id::text;
+  where m.player_id = v_pass.player_id and m.club_id::text = v_pass.home_club_id::text;
   v_good := public.reciprocal_good_standing(v_pass.player_id, v_pass.home_club_id);
   select * into v_terms from public.reciprocal_terms where id = v_pass.terms_id;
   select count(*)::int into v_used from public.reciprocal_visits v

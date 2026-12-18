@@ -82,11 +82,11 @@ insert into public."User" (id, name, "handicapIndex")
   select id::text, initcap(name), case name when 'wanjiru' then 12.4 when 'mwangi' then 8.1 end from public.t_people;
 
 insert into public.player_club_memberships (player_id, club_id, membership_type, is_home_club, status, renewal_date) values
-  (t_id('wanjiru')::text, t_club('Karen Country Club')::text, 'full', true, 'active', '2027-03-31'),
-  (t_id('otieno')::text,  t_club('Karen Country Club')::text, 'social', true, 'active', null),
-  (t_id('kamau')::text,   t_club('Karen Country Club')::text, 'full', true, 'active', '2026-11-30'),
-  (t_id('achieng')::text, t_club('Nyali Golf & Country Club')::text, 'full', true, 'active', null),
-  (t_id('mwangi')::text,  t_club('Sigona Golf Club')::text, 'full', true, 'active', null);
+  (t_id('wanjiru')::text, t_club('Karen Country Club'), 'full', true, 'active', '2027-03-31'),
+  (t_id('otieno')::text,  t_club('Karen Country Club'), 'social', true, 'active', null),
+  (t_id('kamau')::text,   t_club('Karen Country Club'), 'full', true, 'active', '2026-11-30'),
+  (t_id('achieng')::text, t_club('Nyali Golf & Country Club'), 'full', true, 'active', null),
+  (t_id('mwangi')::text,  t_club('Sigona Golf Club'), 'full', true, 'active', null);
 
 insert into public.club_admins (user_id, club_id) values
   (t_id('karen_admin'), t_club('Karen Country Club')),
@@ -113,7 +113,7 @@ begin
   perform t_ok(a.status = 'proposed', 'propose: Sigona → Karen is proposed');
   perform t_ok(a.distance_km between 10 and 20, 'propose: distance from Course coordinates (' || a.distance_km || ' km)');
   perform t_ok((select count(*) from reciprocal_terms where agreement_id = a.id) = 2, 'propose: default terms for both directions');
-  perform t_ok(exists (select 1 from admin_notifications where club_id = t_club('Karen Country Club')::text
+  perform t_ok(exists (select 1 from admin_notifications where club_id::text = t_club('Karen Country Club')::text
                        and title = 'Reciprocal agreement proposed'), 'propose: Karen admins notified');
   perform t_ok(t_err(format('select propose_reciprocal_agreement(%L)', t_club('Karen Country Club'))) = 'agreement_exists',
                'propose: a second proposal for the pair is refused');
@@ -258,7 +258,7 @@ begin
   perform t_ok(p.status = 'requested' and p.fee_kes = 2500 and p.decided_at is null,
                'request: Muthaiga waits for Karen');
   perform t_ok((select count(*) from admin_notifications
-                where club_id = t_club('Karen Country Club')::text and title = 'Reciprocal pass request') = 1,
+                where club_id::text = t_club('Karen Country Club')::text and title = 'Reciprocal pass request') = 1,
                'request: Karen admins notified');
   p := request_reciprocal_pass(t_club('Muthaiga Golf Club'), '2026-12-22', 18);
   perform t_ok(p.status = 'requested', 'request: second Muthaiga request');
@@ -513,6 +513,10 @@ begin
 end $$;
 reset role;
 
+-- Only where admin_notifications.club_id is text can it reference "Course".
+select (data_type = 'text') as notices_text from information_schema.columns
+where table_schema = 'public' and table_name = 'admin_notifications' and column_name = 'club_id' \gset
+\if :notices_text
 -- If production's admin_notifications.club_id still references "Course"(id),
 -- club notices fall back to the course id, and nothing ever fails a pass.
 alter table public.admin_notifications
@@ -532,5 +536,6 @@ begin
                'notify: a club with no course is skipped without an error');
 end $$;
 alter table public.admin_notifications drop constraint t_admin_notifications_course_fk;
+\endif
 
 \echo 'reciprocal_play_test: all checks passed'
