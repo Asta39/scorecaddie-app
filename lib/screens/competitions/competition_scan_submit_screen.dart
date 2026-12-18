@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:drift/drift.dart' as drift;
 
+import '../../core/clubs/club_course.dart';
 import '../../core/database/database.dart' as db;
 import '../../core/models/scanned_round_result.dart';
 import '../../providers/auth_providers.dart';
@@ -73,7 +74,8 @@ class _CompetitionScanSubmitScreenState
             .eq('id', playerId)
             .maybeSingle();
 
-        // Also fetch the competition to get the club_id (course ID)
+        // Also fetch the competition: its club_id is the clubs id, and the
+        // holes hang off that club's Course id.
         final compRow = await Supabase.instance.client
             .from('competitions')
             .select()
@@ -82,7 +84,10 @@ class _CompetitionScanSubmitScreenState
 
         List<Map<String, dynamic>> holesList = [];
         if (compRow != null) {
-          final clubId = compRow['club_id'] as String?;
+          final compClubId = compRow['club_id'] as String?;
+          final clubId = compClubId == null
+              ? null
+              : await courseIdForClub(Supabase.instance.client, compClubId);
           if (clubId != null) {
             // Fetch CourseHole details for this course
             final holesData = await Supabase.instance.client

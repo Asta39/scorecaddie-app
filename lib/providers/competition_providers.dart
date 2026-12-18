@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/clubs/club_course.dart';
 import '../core/models/competition.dart';
 import '../core/config/app_config.dart';
 import '../core/demo/demo_club.dart';
@@ -498,7 +499,10 @@ class CompetitionActionsNotifier
               .eq('id', competitionId)
               .maybeSingle();
 
-          final courseId = compRow?['club_id'] as String? ?? competitionId;
+          // club_id is the clubs id; the round is filed under the club's
+          // Course id.
+          final clubId = compRow?['club_id'] as String?;
+          final courseId = (clubId == null ? null : await courseIdForClub(_supabase, clubId)) ?? competitionId;
           final compName = compRow?['name'] as String? ?? 'Competition Round';
 
           // Look up the golf course name from the Course table

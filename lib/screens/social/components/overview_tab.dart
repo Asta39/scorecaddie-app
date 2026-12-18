@@ -9,6 +9,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/models/competition.dart';
 import '../../../core/providers/club_feed_provider.dart';
+import '../../../core/reciprocal/reciprocal_display.dart';
+import '../../../core/reciprocal/reciprocal_models.dart';
 import '../../../providers/app_providers.dart';
 import '../../../providers/competition_providers.dart';
 import '../../../widgets/folio/fo_stat_card.dart';
@@ -42,8 +44,8 @@ String clubAgo(DateTime d) {
   return DateFormat(d.year == DateTime.now().year ? 'd MMM' : 'd MMM y').format(d);
 }
 
-/// Club → Overview: places at the club, the next event, the latest result
-/// and the club's news.
+/// Club → Overview: places at the club, the next event, the latest result,
+/// the club's news and the clubs its members can play at reciprocal rates.
 class ClubOverviewTab extends ConsumerWidget {
   const ClubOverviewTab({super.key, required this.onSeeNews});
 
@@ -81,8 +83,62 @@ class ClubOverviewTab extends ConsumerWidget {
           _H2Link('Club news', link: 'See all', onTap: onSeeNews),
           for (var i = 0; i < news.length; i++) ...[if (i > 0) const SizedBox(height: 10), _NewsCard(news[i], club: activeClub?.clubName ?? '')],
         ],
+        if (activeClub != null && activeClub.status == 'active') _ReciprocalClubs(club: activeClub),
       ],
     );
+  }
+}
+
+/// The club's reciprocal partners: what its members pay there, how often
+/// they can go and how far it is. Tapping one books a tee time there.
+class _ReciprocalClubs extends ConsumerWidget {
+  const _ReciprocalClubs({required this.club});
+  final UserClubMembership club;
+
+  static String _km(double km) => km < 10 ? '${km.toStringAsFixed(1)} km' : '${km.round()} km';
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final partners = ref.watch(reciprocalPartnersProvider(club.clubId)).valueOrNull ?? const <ReciprocalPartner>[];
+    if (partners.isEmpty) return const SizedBox.shrink();
+    final on = partners.where((p) => p.onPlatform).toList();
+    final off = partners.where((p) => !p.onPlatform).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 28),
+      const FoH2('Reciprocal clubs'),
+      FoList([
+        for (final p in on)
+          FoRow(
+            p.name,
+            leading: FoCrest(p.name, size: 40, radius: 11, logoUrl: p.logoUrl),
+            subtitle: [
+              if (p.terms != null) ReciprocalText.kes(p.terms!.fee18),
+              if (p.terms != null) ?ReciprocalText.cap(p.terms!),
+              if (p.distanceKm != null) _km(p.distanceKm!),
+            ].join(' · '),
+            semanticLabel: '${p.name}, reciprocal partner${p.terms == null ? '' : ', ${ReciprocalText.kes(p.terms!.fee18)}'}. Book a tee time',
+            onTap: () => context.push('/book-tee-time', extra: {'courseName': p.name}),
+          ),
+        for (final p in off)
+          FoRow(
+            p.name,
+            leading: FoCrest(p.name, size: 40, radius: 11, logoUrl: p.logoUrl),
+            subtitle: [?p.location, 'Not on ScoreCaddie'].join(' · '),
+            semanticLabel: '${p.name}, ${p.location ?? ''}, not on ScoreCaddie. ${p.notes ?? ''}',
+          ),
+      ]),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+        child: Text(
+          [
+            '${club.clubName} members play these clubs at the reciprocal rate; book in the app and your pass comes with the tee time.',
+            for (final p in off)
+              if (p.notes != null && p.notes!.isNotEmpty) 'At ${p.name}: ${p.notes![0].toLowerCase()}${p.notes!.substring(1)}${p.notes!.endsWith('.') ? '' : '.'}',
+          ].join(' '),
+          style: Fo.t(13, color: Fo.sec, height: 18 / 13),
+        ),
+      ),
+    ]);
   }
 }
 

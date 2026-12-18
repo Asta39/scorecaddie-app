@@ -17,6 +17,7 @@ import '../../providers/app_providers.dart';
 import '../../widgets/folio/fo_page.dart';
 import '../../widgets/folio/folio.dart';
 import '../../widgets/profile_image.dart';
+import '../../widgets/reciprocal_pass.dart';
 import '../../widgets/top_notification.dart';
 import '../onboarding/ob_style.dart';
 
@@ -61,11 +62,17 @@ class _MembershipsScreenState extends ConsumerState<MembershipsScreen> {
     final active = list.where((m) => m.status == 'active').toList()..sort((a, b) => (b.isHomeClub ? 1 : 0) - (a.isHomeClub ? 1 : 0));
     final shown = active.where((m) => m.id == _shownId).firstOrNull ?? active.firstOrNull;
     final ordered = [...active, ...list.where((m) => m.status != 'active')];
+    // Passes still to play (soonest first), then the last few played.
+    final now = DateTime.now();
+    final passes = ref.watch(myReciprocalPassesProvider).valueOrNull ?? const [];
+    final live = passes.where((p) => p.isLive(now)).toList()..sort((a, b) => a.playDate.compareTo(b.playDate));
+    final done = passes.where((p) => !p.isLive(now)).take(3).toList();
 
     return FoPage(
       onRefresh: () async {
         ref.invalidate(userClubMembershipsProvider);
         ref.invalidate(availableClubsProvider);
+        ref.invalidate(myReciprocalPassesProvider);
       },
       children: [
         Padding(
@@ -88,6 +95,15 @@ class _MembershipsScreenState extends ConsumerState<MembershipsScreen> {
               background: _sel,
               foreground: _selFg,
               onTap: _sharing ? null : () => _share(shown),
+            ),
+          ],
+          if (live.isNotEmpty || done.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            FoSection(
+              title: 'Reciprocal passes',
+              tone: FoTone.green,
+              icon: LucideIcons.ticket,
+              child: FoList([for (final p in [...live, ...done]) reciprocalPassRow(context, p, now: now)]),
             ),
           ],
           const SizedBox(height: 28),

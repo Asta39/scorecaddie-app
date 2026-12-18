@@ -7,10 +7,12 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/database/database.dart' as db;
+import '../../core/reciprocal/reciprocal_models.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/folio/fo_page.dart';
 import '../../widgets/folio/folio.dart';
 import '../../widgets/profile_image.dart';
+import '../../widgets/reciprocal_pass.dart';
 import '../../widgets/top_notification.dart';
 import '../onboarding/ob_style.dart';
 
@@ -32,9 +34,18 @@ class TeeTimesScreen extends ConsumerWidget {
     final all = async.valueOrNull ?? const <CasualTeeTimeBooking>[];
     final upcoming = all.where((b) => !b.isCancelled && b.startsAt.isAfter(now)).toList()..sort((a, b) => a.startsAt.compareTo(b.startsAt));
     final past = all.where((b) => !upcoming.contains(b)).toList()..sort((a, b) => b.startsAt.compareTo(a.startsAt));
+    // Each booking's reciprocal pass, the live one first if there were two.
+    final passes = <String, ReciprocalPass>{};
+    for (final p in ref.watch(myReciprocalPassesProvider).valueOrNull ?? const <ReciprocalPass>[]) {
+      final id = p.bookingId;
+      if (id != null && (passes[id] == null || (!passes[id]!.isLive(now) && p.isLive(now)))) passes[id] = p;
+    }
 
     return FoPage(
-      onRefresh: () async => ref.invalidate(casualTeeTimeBookingsProvider),
+      onRefresh: () async {
+        ref.invalidate(casualTeeTimeBookingsProvider);
+        ref.invalidate(myReciprocalPassesProvider);
+      },
       actions: [FoRoundButton(LucideIcons.plus, 'Book a tee time', () => context.push('/book-tee-time'))],
       children: [
         Padding(
@@ -52,7 +63,7 @@ class TeeTimesScreen extends ConsumerWidget {
         else
           for (var i = 0; i < upcoming.length; i++) ...[
             if (i > 0) const SizedBox(height: 10),
-            _NextCard(booking: upcoming[i], onCancel: () => _confirmCancel(context, ref, upcoming[i])),
+            _NextCard(booking: upcoming[i], pass: passes[upcoming[i].id], onCancel: () => _confirmCancel(context, ref, upcoming[i], passes[upcoming[i].id])),
           ],
         if (past.isNotEmpty) ...[
           const SizedBox(height: 28),
@@ -128,7 +139,7 @@ class TeeTimesScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _confirmCancel(BuildContext context, WidgetRef ref, CasualTeeTimeBooking b) async {
+  Future<void> _confirmCancel(BuildContext context, WidgetRef ref, CasualTeeTimeBooking b, ReciprocalPass? pass) async {
     final when = '${DateFormat('EEE d MMM').format(b.startsAt)} at ${DateFormat('HH:mm').format(b.startsAt)}';
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -144,7 +155,11 @@ class TeeTimesScreen extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text('$when at ${b.courseName}. The time opens up for other golfers.', style: Fo.t(17, height: 22 / 17)),
+            child: Text(
+              '$when at ${b.courseName}. The time opens up for other golfers.'
+              '${pass != null && pass.isLive(DateTime.now()) ? ' Your reciprocal pass is cancelled too, so the visit doesn’t count.' : ''}',
+              style: Fo.t(17, height: 22 / 17),
+            ),
           ),
         ],
       ),
@@ -179,8 +194,11 @@ class TeeTimesScreen extends ConsumerWidget {
 
 /// A booking still to come: when, where, who, then calendar and cancel.
 class _NextCard extends StatelessWidget {
-  const _NextCard({required this.booking, required this.onCancel});
+  const _NextCard({required this.booking, required this.onCancel, this.pass});
   final CasualTeeTimeBooking booking;
+
+  /// The reciprocal pass that came with it, at a partner club.
+  final ReciprocalPass? pass;
   final VoidCallback onCancel;
 
   static const _destructive = ObColor(Color(0xFFDC2626), Color(0xFFFF453A));
@@ -255,6 +273,10 @@ class _NextCard extends StatelessWidget {
               Expanded(child: Text(_who(ps), maxLines: 2, style: Fo.t(15, color: Fo.sec, height: 20 / 15))),
             ]),
           ),
+        ],
+        if (pass case final p?) ...[
+          const SizedBox(height: 16),
+          ReciprocalPassStrip(pass: p),
         ],
         const SizedBox(height: 16),
         Container(height: 1, color: Fo.sep),
