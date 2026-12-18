@@ -56,6 +56,9 @@ final aggregatedClubPostsProvider = FutureProvider.autoDispose<List<ClubPost>>((
   if (memberships.isEmpty) return [];
 
   final clubIds = memberships.map((m) => m.clubId).toList();
+  // Competitions are keyed on the clubs id, which has no foreign key to
+  // "Course" to embed through, so the name comes from the membership.
+  final clubNames = {for (final m in memberships) m.clubId: m.clubName};
   final supabase = Supabase.instance.client;
   
   final postsResponse = await supabase
@@ -66,7 +69,7 @@ final aggregatedClubPostsProvider = FutureProvider.autoDispose<List<ClubPost>>((
 
   final compsResponse = await supabase
       .from('competitions')
-      .select('id, name, description, created_at, poster_url, club_id, Course:club_id(name)')
+      .select('id, name, description, created_at, poster_url, club_id')
       .filter('club_id', 'in', clubIds)
       .eq('is_template', false)
       .order('created_at', ascending: false);
@@ -74,7 +77,7 @@ final aggregatedClubPostsProvider = FutureProvider.autoDispose<List<ClubPost>>((
   final posts = (postsResponse as List).map((post) => ClubPost.fromJson(post)).toList();
 
   final comps = (compsResponse as List).map((comp) {
-    final clubName = comp['Course'] != null ? comp['Course']['name'] : 'Club Admin';
+    final clubName = clubNames[comp['club_id']] ?? 'Club Admin';
     return ClubPost(
       id: comp['id'],
       title: comp['name'] ?? 'Competition',
@@ -281,7 +284,7 @@ final activeClubFeedProvider = FutureProvider.autoDispose<List<ClubPost>>((ref) 
 
   final compsResponse = await supabase
       .from('competitions')
-      .select('id, name, description, created_at, poster_url, club_id, Course:club_id(name)')
+      .select('id, name, description, created_at, poster_url, club_id')
       .eq('club_id', activeClub.clubId)
       .eq('is_template', false)
       .order('created_at', ascending: false);
@@ -289,7 +292,7 @@ final activeClubFeedProvider = FutureProvider.autoDispose<List<ClubPost>>((ref) 
   final posts = (postsResponse as List).map((post) => ClubPost.fromJson(post)).toList();
 
   final comps = (compsResponse as List).map((comp) {
-    final clubName = comp['Course'] != null ? comp['Course']['name'] : 'Club Admin';
+    final clubName = activeClub.clubName;
     return ClubPost(
       id: comp['id'],
       title: comp['name'] ?? 'Competition',
