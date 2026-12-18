@@ -1314,7 +1314,7 @@ class _ClubRowState extends State<_ClubRow> {
                               ],
                               if (widget.partnerLine case final line?) ...[
                                 const SizedBox(height: 1),
-                                Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fo.t(13, weight: FontWeight.w600, color: Fo.green, height: 18 / 13)),
+                                Text(line, maxLines: 2, overflow: TextOverflow.ellipsis, style: Fo.t(13, weight: FontWeight.w600, color: Fo.green, height: 18 / 13)),
                               ],
                             ]),
                           ),

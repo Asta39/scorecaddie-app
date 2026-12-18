@@ -50,7 +50,7 @@ class ReciprocalPassCard extends StatelessWidget {
         const SizedBox(height: 1),
         Text(
           value,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: Fo.t(17, weight: FontWeight.w600, height: 22 / 17),
         ),
@@ -146,7 +146,8 @@ class ReciprocalPassCard extends StatelessWidget {
                             Icon(icon, size: 14, color: tone),
                             const SizedBox(width: 5),
                             Text(
-                              status,
+                              // The note below names the home club; the pill stays short so the name fits.
+                              pending ? 'Needs approval' : status,
                               style: Fo.t(13, weight: FontWeight.w600, color: tone),
                             ),
                           ],
@@ -304,6 +305,7 @@ class ReciprocalPassStrip extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 ready ? 'Show' : 'View',
                 style: Fo.t(15, weight: FontWeight.w600, color: Fo.green),

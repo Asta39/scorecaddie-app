@@ -286,7 +286,8 @@ void main() {
       await show(tester, pass('requested'));
       expect(find.byType(QrImageView), findsNothing);
       expect(find.text('3NM ETU'), findsNothing);
-      expect(find.text('Waiting for Karen Country Club'), findsNWidgets(2));
+      expect(find.text('Waiting for Karen Country Club'), findsOneWidget);
+      expect(find.text('Needs approval'), findsOneWidget);
     });
   });
 }
