@@ -289,16 +289,39 @@ begin
 end;
 $$;
 
--- Notify a club's admins in the portal inbox. admin_notifications.club_id holds
--- the clubs uuid as text (see the security_hardening policy).
+-- Notify a club's admins in the portal inbox. The portal and the
+-- security_hardening policy key admin_notifications.club_id on the clubs uuid,
+-- but the table was first created referencing "Course"(id), and which one
+-- production enforces is unverified. So: try the clubs uuid, fall back to the
+-- club's course id, and never let a missing inbox row undo a pass or an
+-- agreement change.
 create or replace function public.reciprocal_notify_club(p_club uuid, p_title text, p_message text, p_link text)
 returns void
-language sql
+language plpgsql
 security definer
 set search_path = public
 as $$
-  insert into public.admin_notifications (club_id, title, message, link)
-  values (p_club::text, p_title, p_message, p_link);
+declare
+  v_course text;
+begin
+  begin
+    insert into public.admin_notifications (club_id, title, message, link)
+    values (p_club::text, p_title, p_message, p_link);
+    return;
+  exception when foreign_key_violation then
+    null;
+  end;
+  select course_id::text into v_course from public.clubs where id = p_club;
+  if v_course is null then
+    return;
+  end if;
+  begin
+    insert into public.admin_notifications (club_id, title, message, link)
+    values (v_course, p_title, p_message, p_link);
+  exception when foreign_key_violation then
+    null;
+  end;
+end;
 $$;
 
 create or replace function public.reciprocal_notify_player(p_player text, p_title text, p_body text, p_data jsonb)

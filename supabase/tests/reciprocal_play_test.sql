@@ -513,4 +513,24 @@ begin
 end $$;
 reset role;
 
+-- If production's admin_notifications.club_id still references "Course"(id),
+-- club notices fall back to the course id, and nothing ever fails a pass.
+alter table public.admin_notifications
+  add constraint t_admin_notifications_course_fk foreign key (club_id) references public."Course"(id) not valid;
+do $$
+declare n int;
+begin
+  perform reciprocal_notify_club(t_club('Karen Country Club'), 'FK check', 'body', null);
+  perform t_ok(exists (select 1 from admin_notifications
+                       where title = 'FK check'
+                         and club_id = (select course_id from clubs where id = t_club('Karen Country Club'))),
+               'notify: with a Course reference, the notice uses the club''s course id');
+  update clubs set course_id = null where id = t_club('Limuru Country Club');
+  select count(*) into n from admin_notifications;
+  perform reciprocal_notify_club(t_club('Limuru Country Club'), 'FK check 2', 'body', null);
+  perform t_ok((select count(*) from admin_notifications) = n,
+               'notify: a club with no course is skipped without an error');
+end $$;
+alter table public.admin_notifications drop constraint t_admin_notifications_course_fk;
+
 \echo 'reciprocal_play_test: all checks passed'
