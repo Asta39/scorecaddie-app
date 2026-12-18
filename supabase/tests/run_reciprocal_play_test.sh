@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the reciprocal play SQL tests, and the check of
-# supabase/drafts/club_id_reference_clubs.sql, on a throwaway local Postgres.
+# supabase/migrations/20261218235900_club_id_reference_clubs.sql, on a throwaway local Postgres.
 # Never touches the linked Supabase project. Needs Homebrew postgresql@17.
 #   supabase/tests/run_reciprocal_play_test.sh [work-dir]
 set -euo pipefail
@@ -45,7 +45,7 @@ psql "${db[@]}" -q -f "$here/reciprocal_play_stubs.sql"
 psql "${db[@]}" -q -c 'alter table public.player_club_memberships alter column club_id type uuid using club_id::uuid;
                        alter table public.player_club_memberships add foreign key (club_id) references public.clubs(id) on delete cascade;
                        alter table public.admin_notifications add foreign key (club_id) references public."Course"(id) on delete cascade;'
-psql "${db[@]}" -q -f "$here/../drafts/club_id_reference_clubs.sql"
+psql "${db[@]}" -q -f "$migrations/20261218235900_club_id_reference_clubs.sql"
 psql "${db[@]}" -q -f "$migrations/20261219000000_reciprocal_play.sql"
 psql "${db[@]}" -q -f "$migrations/20261219000100_memberships_reference_clubs.sql"
 export PGOPTIONS="-c client_min_messages=notice"

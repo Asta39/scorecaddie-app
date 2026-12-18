@@ -1,25 +1,26 @@
--- DRAFT. NOT A MIGRATION YET.
---
 -- Moves every club_id that the app migrations declared as "Course"(id) onto
 -- clubs(id), which is what the club portal writes and what club_admins,
 -- reciprocal play and the security_hardening policies compare against.
 --
--- Production, checked read-only on 2026-12-18 (docs/club-id-reconcile.md):
--- competitions, club_posts and player_club_memberships are already uuid with
--- a foreign key to clubs, and every row holds a clubs id. admin_notifications
--- is text with a foreign key to "Course" and has no rows. Of the readers,
--- only get_user_home_club() still reads "Course". So there this file:
---   - repoints admin_notifications at clubs (it must go in with or before
---     20261219000000_reciprocal_play.sql, or club notices land under the
---     course id, which the admins' policy never shows);
---   - replaces get_user_home_club();
---   - leaves everything else alone: each other reader is replaced only where
---     its live definition still reads "Course", and tables that already
---     reference clubs are left as they are.
+-- APPLIED TO PRODUCTION (score-caddie) on 2026-12-18, by hand over MCP with
+-- Ian's approval, in one transaction just before
+-- 20261219000000_reciprocal_play.sql (supabase/apply/
+-- 20261218_notices_then_reciprocal_play.sql). It ran as a draft, so
+-- production's schema_migrations has no row for this version. It is safe to
+-- run again: every step checks the live schema first.
 --
--- Elsewhere (a database built from this repo), re-run
--- supabase/checks/club_id_forms.sql first; rows holding Course ids stop it.
--- See docs/club-id-reconcile.md.
+-- What production had (checked read-only the same day, see
+-- docs/club-id-reconcile.md): competitions, club_posts and
+-- player_club_memberships already uuid with a foreign key to clubs;
+-- admin_notifications text with a foreign key to "Course" and no rows; only
+-- get_user_home_club() still reading "Course". So there this file
+-- repointed admin_notifications at clubs and replaced get_user_home_club(),
+-- and left everything else alone: each other reader is replaced only where
+-- its live definition still reads "Course", and tables that already
+-- reference clubs are left as they are.
+--
+-- On a database built from this repo, rows holding Course ids stop it; run
+-- supabase/checks/club_id_forms.sql to find them.
 --
 -- Works whether a table's club_id is text (as the repo creates it) or uuid
 -- (as production has competitions, club_posts and memberships):

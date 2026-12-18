@@ -1,4 +1,4 @@
--- Checks supabase/drafts/club_id_reference_clubs.sql on the throwaway database
+-- Checks supabase/migrations/20261218235900_club_id_reference_clubs.sql on the throwaway database
 -- left by the reciprocal play tests (run_reciprocal_play_test.sh), from the
 -- repo root. -v uuid_tables=false builds competitions and club_posts as the
 -- app migrations do (text, referencing "Course"); true builds them as the
@@ -7,7 +7,7 @@
 \set ON_ERROR_STOP on
 \set QUIET on
 \o /dev/null
-\set draft `cat supabase/drafts/club_id_reference_clubs.sql`
+\set draft `cat supabase/migrations/20261218235900_club_id_reference_clubs.sql`
 reset role;
 select set_config('request.jwt.claim.sub', '', false);
 

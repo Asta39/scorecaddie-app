@@ -12,7 +12,7 @@
 --   values    how many rows hold a clubs id, a Course id that maps to exactly
 --             one club through clubs.course_id, a Course id with no club, or
 --             something else. Only "clubs ids" is safe for
---             supabase/drafts/club_id_reference_clubs.sql.
+--             supabase/migrations/20261218235900_club_id_reference_clubs.sql.
 --   sample    up to five values that are not clubs ids, with the club each
 --             would map to.
 --   function  whether the function or view still reads "Course", or (for

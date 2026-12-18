@@ -1,7 +1,8 @@
 -- Production apply, prepared 2026-12-18. Run once, as a whole, in the Supabase
 -- SQL editor for project score-caddie. One transaction: if any statement
 -- fails, nothing changes.
---   1. supabase/drafts/club_id_reference_clubs.sql  (admin_notifications onto
+--   1. the draft, now supabase/migrations/20261218235900_club_id_reference_clubs.sql
+--      (admin_notifications onto
 --      clubs ids, get_user_home_club fixed; other readers only if stale)
 --   2. supabase/migrations/20261219000000_reciprocal_play.sql
 -- Skip 20261219000100: production's memberships already reference clubs.
