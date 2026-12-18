@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the reciprocal play SQL tests on a throwaway local Postgres cluster.
+# Runs the reciprocal play SQL tests, and the check of
+# supabase/drafts/club_id_reference_clubs.sql, on a throwaway local Postgres.
 # Never touches the linked Supabase project. Needs Homebrew postgresql@17.
 #   supabase/tests/run_reciprocal_play_test.sh [work-dir]
 set -euo pipefail
@@ -30,6 +31,7 @@ psql "${db[@]}" -q -f "$migrations/20261219000000_reciprocal_play.sql"
 export PGOPTIONS="-c client_min_messages=notice"
 psql "${db[@]}" -f "$here/reciprocal_play_test.sql" 2>&1 | sed -E "s/^psql:[^ ]+ NOTICE:  //"; test "${PIPESTATUS[0]}" -eq 0
 (cd "$here/../.." && psql "${db[@]}" -f "$here/memberships_reference_clubs_test.sql" 2>&1 | sed -E "s/^psql:[^ ]+ NOTICE:  //"; test "${PIPESTATUS[0]}" -eq 0)
+(cd "$here/../.." && psql "${db[@]}" -v uuid_tables=false -f "$here/club_id_reference_clubs_test.sql" 2>&1 | sed -E "s/^psql:[^ ]+ NOTICE:  //"; test "${PIPESTATUS[0]}" -eq 0)
 
 # Pass 2: production may have player_club_memberships.club_id and
 # admin_notifications.club_id as uuid. Everything must work there too.
@@ -45,5 +47,6 @@ psql "${db[@]}" -q -f "$migrations/20261219000000_reciprocal_play.sql"
 psql "${db[@]}" -q -f "$migrations/20261219000100_memberships_reference_clubs.sql"
 export PGOPTIONS="-c client_min_messages=notice"
 psql "${db[@]}" -f "$here/reciprocal_play_test.sql" 2>&1 | sed -E "s/^psql:[^ ]+ NOTICE:  //"; test "${PIPESTATUS[0]}" -eq 0
+(cd "$here/../.." && psql "${db[@]}" -v uuid_tables=true -f "$here/club_id_reference_clubs_test.sql" 2>&1 | sed -E "s/^psql:[^ ]+ NOTICE:  //"; test "${PIPESTATUS[0]}" -eq 0)
 psql "${db[@]}" -q -t -c "select 'uuid pass: memberships still reference clubs: ' || exists (select 1 from pg_constraint where conrelid = 'public.player_club_memberships'::regclass and contype = 'f' and confrelid = 'public.clubs'::regclass)"
 echo "postgres log: $log"
