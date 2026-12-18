@@ -237,6 +237,26 @@ void main() {
       expect(said.values.every((s) => s.endsWith('.')), isTrue);
     });
 
+    test('a blocked day reads as a sentence even when the server leaves out the days', () {
+      expect(ReciprocalText.reason(ReciprocalReason.blockedDay, host: 'Sigona Golf Club'), 'Sigona Golf Club doesn’t take reciprocal visitors that day.');
+      expect(ReciprocalText.reason(ReciprocalReason.blockedDay, host: 'Sigona Golf Club', day: _wednesday), 'Sigona Golf Club doesn’t take reciprocal visitors on Wednesdays.');
+    });
+
+    test('a day without reciprocal visitors can still be booked at the visitor rate', () {
+      expect(
+        ReciprocalText.visitorOnlyDay('Sigona Golf Club', const [3]),
+        'Sigona Golf Club doesn’t take reciprocal visitors on Wednesdays. You can still book at the visitor rate.',
+      );
+    });
+
+    test('a pass comes with the booking only when the golfer can and wants to use the rate', () {
+      expect(issuesReciprocalPass(e(null), asVisitor: false), isTrue);
+      expect(issuesReciprocalPass(e(null), asVisitor: true), isFalse, reason: 'chose the visitor rate');
+      expect(issuesReciprocalPass(e(ReciprocalReason.blockedDay), asVisitor: false), isFalse, reason: 'blocked day books as a visitor');
+      expect(issuesReciprocalPass(e(ReciprocalReason.capReached, used: 2), asVisitor: false), isFalse);
+      expect(issuesReciprocalPass(null, asVisitor: false), isFalse, reason: 'not a partner, or not checked yet');
+    });
+
     test('certificate and pass status', () {
       expect(ReciprocalText.certificateNeeded('weekends', DateTime(2026, 12, 19)), isTrue);
       expect(ReciprocalText.certificateNeeded('weekends', _monday), isFalse);

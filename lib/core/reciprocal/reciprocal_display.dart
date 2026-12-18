@@ -78,7 +78,7 @@ abstract final class ReciprocalText {
       ReciprocalReason.notGoodStanding => 'Your $club membership needs renewing before you can play $at at the reciprocal rate.',
       ReciprocalReason.typeNotEligible => 'The reciprocal rate $at isn’t open to your membership type.',
       ReciprocalReason.capReached => 'You’ve used your reciprocal visits $at for now. Visitor rates apply.',
-      ReciprocalReason.blockedDay => '${host ?? 'This club'} doesn’t take reciprocal visitors on ${blockedWeekdays.isEmpty && day != null ? '${weekday(day)}s' : weekdays(blockedWeekdays)}.',
+      ReciprocalReason.blockedDay => '${host ?? 'This club'} doesn’t take reciprocal visitors ${blockedWeekdays.isNotEmpty ? 'on ${weekdays(blockedWeekdays)}' : day != null ? 'on ${weekday(day)}s' : 'that day'}.',
       ReciprocalReason.pastDate => 'That day has passed.',
       ReciprocalReason.tooFarAhead => 'You can book reciprocal play up to ${advanceDays ?? 14} days ahead.',
       ReciprocalReason.holesNotOffered => '${host ?? 'This club'} has no 9-hole reciprocal rate.',
@@ -87,6 +87,11 @@ abstract final class ReciprocalText {
       _ => 'Couldn’t issue the reciprocal pass. Visitor rates apply.',
     };
   }
+
+  /// The note on a day the host turns reciprocal visitors away: the tee
+  /// sheet still shows, for a booking at the visitor rate.
+  static String visitorOnlyDay(String host, List<int> blockedWeekdays) =>
+      '${reason(ReciprocalReason.blockedDay, host: host, blockedWeekdays: blockedWeekdays)} You can still book at the visitor rate.';
 
   /// Whether the host asks for a handicap certificate on this day.
   static bool certificateNeeded(String? rule, DateTime day) => rule == 'always' || (rule == 'weekends' && (day.weekday == DateTime.saturday || day.weekday == DateTime.sunday));
@@ -125,3 +130,7 @@ ReciprocalPartner? partnerForCourse(List<ReciprocalPartner> partners, {String? c
   final n = _norm(courseName);
   return on.where((p) => _norm(p.name) == n).firstOrNull;
 }
+
+/// Whether a booking at a partner should come with a reciprocal pass: only
+/// when the golfer can use the rate and didn't choose the visitor rate.
+bool issuesReciprocalPass(ReciprocalEligibility? e, {required bool asVisitor}) => !asVisitor && (e?.eligible ?? false);
